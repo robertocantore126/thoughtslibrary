@@ -215,9 +215,6 @@ const valueOf = (event: Event) => (event.target as HTMLSelectElement).value
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  padding: 5px 8px;
-  background: #222226;
-  border-bottom: 1px solid #37373d;
 }
 
 .ff-toolbar :deep(button) {
@@ -256,7 +253,7 @@ const valueOf = (event: Event) => (event.target as HTMLSelectElement).value
 }
 
 .ff-toolbar .ff-delete {
-  margin-left: auto;
+  margin-left: 4px;
 }
 
 .ff-divider {

@@ -1,7 +1,7 @@
 import type { TextRun } from '../mindmap/types'
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, shallowRef, triggerRef } from 'vue'
-import { contentBounds, grownCanvas, layoutBoxes } from './layout'
+import { computed, ref, shallowRef, triggerRef } from 'vue'
+import { contentBounds, grownCanvas, layoutBoxes, tileRect, unionRects } from './layout'
 import {
   addArrow,
   addItems,
@@ -44,17 +44,21 @@ import {
 
 const SAVE_DELAY_MS = 300
 const UNDO_LIMIT = 200
-export const MIN_ZOOM = 0.05
-export const MAX_ZOOM = 8
+
+/** What the toolbar asks of the board on screen. */
+export interface BoardHandle {
+  openInsertMenu: () => void
+  addFiles: (files: File[]) => void
+}
 
 export type InsertKind = FreeformShape | 'text' | 'container'
 
-/** The board that is open in the freeform popup, and everything done to it. */
+/** The board that is open around its tile, and everything done to it. */
 export const useFreeformStore = defineStore('freeform', () => {
   const doc = shallowRef<FreeformDoc | null>(null)
   const status = ref<'closed' | 'loading' | 'ready' | 'missing' | 'error'>('closed')
   const error = ref('')
-  /** Set while the last save failed; the popup shows it until one succeeds. */
+  /** Set while the last save failed; the toolbar shows it until one succeeds. */
   const saveError = ref('')
 
   const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
@@ -65,8 +69,8 @@ export const useFreeformStore = defineStore('freeform', () => {
   const undoStack = shallowRef<FreeformDoc[]>([])
   const redoStack = shallowRef<FreeformDoc[]>([])
 
-  const camera = reactive({ x: 0, y: 0, zoom: 1 })
-  const viewport = reactive<Size>({ w: 0, h: 0 })
+  /** Set by the board while it is drawn; it lives inside its tile. */
+  const board = shallowRef<BoardHandle | null>(null)
 
   // --- geometry -------------------------------------------------------------
 
@@ -95,7 +99,14 @@ export const useFreeformStore = defineStore('freeform', () => {
     }
     return next
   })
-  const content = computed(() => doc.value ? contentBounds(doc.value, boxes.value) : null)
+  /** Everything the paper has to hold, its own tile included. */
+  const content = computed(() => {
+    if (!doc.value) {
+      return null
+    }
+    const tile = tileRect(doc.value.tile)
+    return unionRects([tile, contentBounds(doc.value, boxes.value) ?? tile])
+  })
   /** The paper as drawn: the stored one, already grown around a live edit. */
   const paper = computed<Rect>(() => doc.value ? grownCanvas(doc.value.canvas, content.value) : { x: 0, y: 0, w: 1, h: 1 })
   const itemsById = computed(() => new Map(doc.value?.items.map(item => [item.id, item]) ?? []))
@@ -550,7 +561,7 @@ export const useFreeformStore = defineStore('freeform', () => {
     }
   }
 
-  // --- paper and camera -----------------------------------------------------
+  // --- paper ----------------------------------------------------------------
 
   function togglePaper() {
     if (doc.value) {
@@ -565,25 +576,6 @@ export const useFreeformStore = defineStore('freeform', () => {
     }
   }
 
-  /** Zoom by a factor, keeping the board point under `at` (viewport px) still. */
-  function zoomBy(factor: number, at: Pt = { x: viewport.w / 2, y: viewport.h / 2 }) {
-    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom * factor))
-    const ratio = zoom / camera.zoom
-    camera.x = at.x - (at.x - camera.x) * ratio
-    camera.y = at.y - (at.y - camera.y) * ratio
-    camera.zoom = zoom
-  }
-
-  /** Show the whole paper, never enlarged past 100%. */
-  function fit() {
-    const margin = 24
-    const { x, y, w, h } = paper.value
-    const zoom = Math.max(MIN_ZOOM, Math.min(1, (viewport.w - margin * 2) / w, (viewport.h - margin * 2) / h))
-    camera.zoom = zoom
-    camera.x = (viewport.w - w * zoom) / 2 - x * zoom
-    camera.y = (viewport.h - h * zoom) / 2 - y * zoom
-  }
-
   return {
     doc,
     status,
@@ -595,8 +587,7 @@ export const useFreeformStore = defineStore('freeform', () => {
     editingSeed,
     undoStack,
     redoStack,
-    camera,
-    viewport,
+    board,
     boxes,
     content,
     paper,
@@ -640,7 +631,5 @@ export const useFreeformStore = defineStore('freeform', () => {
     duplicate,
     togglePaper,
     setCanvas,
-    zoomBy,
-    fit,
   }
 })

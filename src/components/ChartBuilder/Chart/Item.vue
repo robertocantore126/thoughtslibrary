@@ -6,14 +6,17 @@ import { v4 as uuidv4 } from 'uuid'
 import { computed } from 'vue'
 import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
+import { useFreeformStore } from '../../../freeform/store'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
+import FreeformBoard from '../Freeform/FreeformBoard.vue'
 import MindmapOverlay from './MindmapOverlay.vue'
 
 const props = defineProps(['item', 'index', 'title', 'number'])
 
 const store = useStore()
+const freeform = useFreeformStore()
 const BASE_ITEM_SIZE_PX = 130
 let dragImageContainer: HTMLElement | null = null
 
@@ -46,6 +49,10 @@ const isDimmed = computed(() => !!store.focusedTileId && !isFocusedTile.value)
 // The one tile whose mindmap is open hosts the overlay; the chart store's
 // mindmapKey is the Selection, so only the matching Item mounts it.
 const isMindmapHost = computed(() => !!props.item && store.mindmapKey?.kind === 'tile' && store.mindmapKey.key === tileKey.value)
+// The board is drawn inside its tile, so that it moves and zooms with the map.
+// In the layer view the tile's copy there takes over (LayerTile).
+const isFreeformHost = computed(() => !!props.item && store.freeformItemId === props.item.id
+  && !store.focusedTileId && store.freeformVisible && freeform.status === 'ready')
 const hasMindmap = computed(() => !!props.item && !!store.chart.mindmaps?.[props.item.id])
 const rawThoughtAttachmentUrl = computed(() => {
   const isThoughtLike = props.item?.itemType === 'thought' || props.item?.coverURL === '/thought_tile.svg'
@@ -273,6 +280,7 @@ function deleteItem() {
     @dragover="allowDrop"
     @drop="handleDrop"
   >
+    <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
     <!-- The cover is the drag handle and the right-click target rather than the
     whole tile, so the title below stays selectable and keeps the browser's own
     context menu for copying. Text inside a draggable element can't be selected -
@@ -358,6 +366,11 @@ function deleteItem() {
    has to rise above the layer view (40) it may have been opened from. */
 .item:has(> .mindmap-overlay) {
   z-index: 50;
+}
+
+/* Over its neighbours and the arrows (5), under the layer view (40). */
+.item:has(> .ff-board) {
+  z-index: 30;
 }
 
 .cover-frame {

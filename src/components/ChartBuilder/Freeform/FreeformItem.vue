@@ -124,6 +124,10 @@ function finish(save: boolean) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  // The chart's zoom keys work while typing too, or the browser's would.
+  if ((event.ctrlKey || event.metaKey) && ['+', '=', '-', '0'].includes(event.key)) {
+    return
+  }
   // The board's own shortcuts (Delete, Tab, arrows) must not see typing.
   event.stopPropagation()
   if (event.isComposing) {

@@ -24,6 +24,11 @@
     zoom: var(--ui-zoom);
 }
 
+/* While the chart is being dragged around (useChartPan.ts). */
+.chart-panning * {
+    cursor: grabbing !important;
+}
+
 .dnd-container {
     height: 130px;
     width: 130px;

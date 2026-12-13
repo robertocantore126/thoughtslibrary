@@ -2,6 +2,8 @@
 import type { FreeformClip } from '../../../freeform/ops'
 import type { Anchor, ArrowEnd, FreeformArrow, FreeformItem, Pt, Rect } from '../../../freeform/types'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { clearChartRoom, panChart, setChartRoom } from '../../../composables/useChartPan'
+import { cssZoomOf, useChartZoom } from '../../../composables/useChartZoom'
 import { flattenRuns } from '../../../freeform/editorDom'
 import {
   type CanvasCorner,
@@ -12,30 +14,56 @@ import {
   resizedCanvas,
   type ResizeHandle,
   rotatedBounds,
+  tileRect,
 } from '../../../freeform/layout'
 import { dropBefore, freeTransform, moveInTree, moveItems, setContainer, updateArrows, updateItems, withDependents } from '../../../freeform/ops'
 import { anchorAt, anchorPoint, type ArrowRoute, arrowRoute, headPath } from '../../../freeform/routing'
 import { type InsertKind, useFreeformStore } from '../../../freeform/store'
-import { CANVAS_MIN_H, CANVAS_MIN_W, DEFAULT_ARROW_WIDTH, GRID, MIN_ITEM_SIZE } from '../../../freeform/types'
+import { CANVAS_MIN_H, CANVAS_MIN_W, DEFAULT_ARROW_WIDTH, GRID, MIN_ITEM_SIZE, TILE_SIZE } from '../../../freeform/types'
 import { imagesFromDataTransfer } from '../../../helpers/imageDrop'
 import { plainToRuns, runsFromHtml } from '../../../mindmap/richtext'
+import { useStore } from '../../../store'
 import FreeformContextMenu from './FreeformContextMenu.vue'
 import FreeformInsertMenu from './FreeformInsertMenu.vue'
 import FreeformItemView from './FreeformItem.vue'
-
-const emit = defineEmits<{ close: [] }>()
 
 /** Clipboard type only this app writes, so items survive a round trip exactly. */
 const CLIP_TYPE = 'application/x-thoughtslibrary-freeform'
 const DRAG_THRESHOLD = 3
 
+const chartStore = useStore()
 const store = useFreeformStore()
+const { zoom } = useChartZoom()
 const root = ref<HTMLElement | null>(null)
 
 // --- coordinates ------------------------------------------------------------
 
 /**
- * Viewport pixels of a pointer. The app draws itself at its own CSS zoom, so
+ * The board is a child of its tile and has no zoom or place of its own: one
+ * board unit is one chart pixel, and the tile's cover is where `doc.tile` says.
+ *
+ * The element itself undoes the chart's CSS zoom and the world inside applies
+ * it again as a transform. Text then wraps the same at every zoom, which CSS
+ * zoom does not promise, and handles and menus keep their size on screen.
+ */
+const camera = computed(() => ({ x: -store.paper.x * zoom.value, y: -store.paper.y * zoom.value, zoom: zoom.value }))
+
+const placeStyle = computed(() => {
+  const { x, y, w, h } = store.paper
+  const tile = store.doc?.tile ?? { x: 0, y: 0 }
+  return {
+    zoom: 1 / zoom.value,
+    left: `${(TILE_SIZE / 2 + x - tile.x) * zoom.value}px`,
+    top: `${(TILE_SIZE / 2 + y - tile.y) * zoom.value}px`,
+    width: `${w * zoom.value}px`,
+    height: `${h * zoom.value}px`,
+  }
+})
+
+const dots = computed(() => `${20 * zoom.value}px ${20 * zoom.value}px`)
+
+/**
+ * The element's own pixels under a pointer, from its corner. The app draws itself at its own CSS zoom, so
  * the rectangle the browser reports is in screen pixels while everything in
  * here is laid out in the element's own.
  */
@@ -47,26 +75,33 @@ function viewPoint(event: { clientX: number, clientY: number }): Pt {
 }
 
 function toBoard(p: Pt): Pt {
-  const { x, y, zoom } = store.camera
+  const { x, y, zoom } = camera.value
   return { x: (p.x - x) / zoom, y: (p.y - y) / zoom }
 }
 
 const boardPoint = (event: { clientX: number, clientY: number }) => toBoard(viewPoint(event))
 
 const worldStyle = computed(() => ({
-  transform: `translate(${store.camera.x}px, ${store.camera.y}px) scale(${store.camera.zoom})`,
+  transform: `translate(${camera.value.x}px, ${camera.value.y}px) scale(${camera.value.zoom})`,
 }))
 
-/** A board rectangle in viewport pixels, for handles that keep their size. */
+/** A board rectangle in the element's pixels, for handles that keep their size. */
 function screenRect(box: Rect) {
-  const { x, y, zoom } = store.camera
+  const { x, y, zoom } = camera.value
   return { left: `${box.x * zoom + x}px`, top: `${box.y * zoom + y}px`, width: `${box.w * zoom}px`, height: `${box.h * zoom}px` }
 }
 
-const paperStyle = computed(() => {
-  const { x, y, w, h } = store.paper
-  return { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }
-})
+/** The part of the chart area that can be seen, in the element's pixels. */
+function visibleArea(): Rect {
+  const view = document.querySelector('.chart-viewport')!.getBoundingClientRect()
+  const dock = document.querySelector('.ff-dock')?.getBoundingClientRect()
+  const top = Math.max(view.top, dock?.bottom ?? 0)
+  const a = viewPoint({ clientX: view.left, clientY: top })
+  const b = viewPoint({ clientX: view.right, clientY: view.bottom })
+  const margin = 10
+  // Leaves out the scrollbars, which the rectangle counts in.
+  return { x: a.x + margin, y: a.y + margin, w: b.x - a.x - margin * 2 - 12, h: b.y - a.y - margin * 2 - 12 }
+}
 
 // --- what to draw -----------------------------------------------------------
 
@@ -130,9 +165,9 @@ const targetId = ref<string | null>(null)
 /** The line following the pointer while an arrow is being drawn. */
 const draftArrow = ref<string | null>(null)
 
-interface InsertMenu { view: Pt, at: Pt, from?: ArrowEnd }
+interface InsertMenu { view: Pt, within: Rect, at: Pt, from?: ArrowEnd }
 const insertMenu = ref<InsertMenu | null>(null)
-const contextMenu = ref<{ view: Pt, at: Pt } | null>(null)
+const contextMenu = ref<{ view: Pt, within: Rect } | null>(null)
 
 /** The topmost item under a point that could hold an arrow or a Tab child. */
 function itemAt(p: Pt, ignore: ReadonlySet<string> = new Set()): FreeformItem | undefined {
@@ -191,11 +226,7 @@ function onPointerdown(event: PointerEvent) {
   contextMenu.value = null
   // Focus moves here, which is what commits an open text edit (its blur).
   root.value?.focus({ preventScroll: true })
-  if (event.button === 1) {
-    event.preventDefault()
-    startPan(event)
-    return
-  }
+  // The other buttons drag the whole chart: useChartPan.
   if (event.button !== 0) {
     return
   }
@@ -230,16 +261,6 @@ function onPointerdown(event: PointerEvent) {
     return
   }
   startMarquee(event)
-}
-
-function startPan(event: PointerEvent) {
-  let last = viewPoint(event)
-  track(event, (next) => {
-    const p = viewPoint(next)
-    store.camera.x += p.x - last.x
-    store.camera.y += p.y - last.y
-    last = p
-  }, () => {})
 }
 
 function startMarquee(event: PointerEvent) {
@@ -410,7 +431,7 @@ function startRotate(event: PointerEvent) {
 /** Where an arrow would attach at a point, if anywhere. */
 function endAt(p: Pt, not: string): ArrowEnd | null {
   const item = itemAt(p, new Set([not]))
-  return item ? { itemId: item.id, anchor: anchorAt(outer(item.id)!, p, 10 / store.camera.zoom) } : null
+  return item ? { itemId: item.id, anchor: anchorAt(outer(item.id)!, p, 10 / zoom.value) } : null
 }
 
 function followArrow(p: Pt, fixed: ArrowEnd, forwards: boolean) {
@@ -448,7 +469,7 @@ function startArrow(event: PointerEvent, anchor: Anchor) {
     }
     else if (!pointInRect(at, outer(item.id)!)) {
       // Dropped on empty paper: pick what it should point at.
-      insertMenu.value = { view: viewPoint(last), at, from }
+      insertMenu.value = { view: viewPoint(last), within: visibleArea(), at, from }
     }
   })
 }
@@ -506,7 +527,7 @@ function onDblclick(event: MouseEvent) {
     return
   }
   if (pointInRect(at, store.paper)) {
-    insertMenu.value = { view: viewPoint(event), at }
+    insertMenu.value = { view: viewPoint(event), within: visibleArea(), at }
   }
 }
 
@@ -518,14 +539,23 @@ function onInsert(kind: InsertKind) {
   }
 }
 
-/** Toolbar buttons add to the middle of what is in view. */
-function openInsertMenu() {
-  const view = { x: store.viewport.w / 2, y: store.viewport.h / 2 }
-  insertMenu.value = { view: { x: view.x - 150, y: 12 }, at: toBoard(view) }
+/**
+ * Where things go that were not put anywhere in particular: the middle of the
+ * paper in view, or beside the tile when that is what is in the middle.
+ */
+function freeSpot(): Pt {
+  const area = visibleArea()
+  const middle = toBoard({ x: area.x + area.w / 2, y: area.y + area.h / 2 })
+  const { x, y, w, h } = store.paper
+  const spot = { x: Math.max(x, Math.min(middle.x, x + w)), y: Math.max(y, Math.min(middle.y, y + h)) }
+  const tile = tileRect(store.doc!.tile)
+  const near = { x: tile.x - 80, y: tile.y - 60, w: tile.w + 160, h: tile.h + 120 }
+  return pointInRect(spot, near) ? { x: tile.x + tile.w + 110, y: store.doc!.tile.y } : spot
 }
 
-function viewCentre(): Pt {
-  return toBoard({ x: store.viewport.w / 2, y: store.viewport.h / 2 })
+function openInsertMenu() {
+  const within = visibleArea()
+  insertMenu.value = { view: { x: within.x + within.w / 2 - 150, y: within.y }, within, at: freeSpot() }
 }
 
 function onContextmenu(event: MouseEvent) {
@@ -549,32 +579,7 @@ function onContextmenu(event: MouseEvent) {
     store.clearSelection()
   }
   insertMenu.value = null
-  contextMenu.value = { view: viewPoint(event), at: boardPoint(event) }
-}
-
-// --- wheel ------------------------------------------------------------------
-
-function onWheel(event: WheelEvent) {
-  if ((event.target as HTMLElement).closest('.ff-menu')) {
-    return
-  }
-  // Also what keeps the browser from zooming the page on Ctrl+wheel.
-  event.preventDefault()
-  event.stopPropagation()
-  // Lines and pages, for mice that report those.
-  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? store.viewport.h : 1
-  const dx = event.deltaX * unit
-  const dy = event.deltaY * unit
-  if (event.ctrlKey || event.metaKey) {
-    store.zoomBy(1.25 ** (-dy / 100), viewPoint(event))
-  }
-  else if (event.shiftKey && !dx) {
-    store.camera.x -= dy
-  }
-  else {
-    store.camera.x -= dx
-    store.camera.y -= dy
-  }
+  contextMenu.value = { view: viewPoint(event), within: visibleArea() }
 }
 
 // --- keyboard ---------------------------------------------------------------
@@ -602,7 +607,7 @@ function handleKey(event: KeyboardEvent): boolean {
       store.clearSelection()
     }
     else {
-      emit('close')
+      chartStore.closeFreeformNote()
     }
     return true
   }
@@ -612,10 +617,6 @@ function handleKey(event: KeyboardEvent): boolean {
       'y': store.redo,
       'a': store.selectAll,
       'd': store.duplicate,
-      '0': store.fit,
-      '=': () => store.zoomBy(1.5),
-      '+': () => store.zoomBy(1.5),
-      '-': () => store.zoomBy(1 / 1.5),
       ']': () => store.reorder('front'),
       '[': () => store.reorder('back'),
     }
@@ -732,7 +733,7 @@ function onPaste(event: ClipboardEvent) {
     return
   }
   event.preventDefault()
-  const at = pointer ?? viewCentre()
+  const at = pointer ?? freeSpot()
   const clip = data.getData(CLIP_TYPE)
   if (clip) {
     store.paste(JSON.parse(clip) as FreeformClip, at)
@@ -770,32 +771,89 @@ function onDrop(event: DragEvent) {
   }
 }
 
-// --- size and focus ---------------------------------------------------------
+// --- place on the chart -----------------------------------------------------
 
-let resizeObserver: ResizeObserver | null = null
-let fitted = false
+/** Make the chart scroll far enough to reach every edge of the paper. */
+function updateRoom() {
+  const chart = document.querySelector('#chart')
+  if (!root.value || !chart) {
+    return
+  }
+  const paper = root.value.getBoundingClientRect()
+  const grid = chart.getBoundingClientRect()
+  const scale = cssZoomOf(chart)
+  setChartRoom({
+    left: (grid.left - paper.left) / scale,
+    top: (grid.top - paper.top) / scale,
+    right: (paper.right - grid.right) / scale,
+    bottom: (paper.bottom - grid.bottom) / scale,
+  })
+}
+
+/** Bring the paper into view, or its tile when the paper is larger than that. */
+function reveal() {
+  const viewport = document.querySelector<HTMLElement>('.chart-viewport')
+  if (!viewport || !root.value) {
+    return
+  }
+  const area = visibleArea()
+  const tile = { x: store.doc!.tile.x * zoom.value + camera.value.x, y: store.doc!.tile.y * zoom.value + camera.value.y }
+  const shift = (start: number, length: number, from: number, size: number, middle: number) => length > size
+    ? middle - from - size / 2
+    : Math.min(0, start - from) || Math.max(0, start + length - from - size)
+  // The element's pixels are the size of the viewport's: both leave out only
+  // the chart's zoom.
+  viewport.scrollBy({
+    left: shift(0, root.value.offsetWidth, area.x, area.w, tile.x),
+    top: shift(0, root.value.offsetHeight, area.y, area.h, tile.y),
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  })
+}
+
+/** In the layer view the board is not inside what scrolls, so it says so itself. */
+function onWheel(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey || !root.value?.closest('.focus-overlay') || (event.target as HTMLElement).closest('.ff-menu')) {
+    return
+  }
+  event.preventDefault()
+  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1
+  const sideways = event.shiftKey && !event.deltaX
+  panChart((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit)
+}
+
+const tools = { openInsertMenu, addFiles: (files: File[]) => void store.insertPictures(files, freeSpot()) }
+
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+
+watch([() => store.paper, zoom], updateRoom, { flush: 'post' })
+
+// Menus are placed in screen pixels, which a zoom leaves pointing elsewhere.
+watch(zoom, () => {
+  insertMenu.value = null
+  contextMenu.value = null
+})
 
 onMounted(() => {
   const el = root.value!
-  // Vue registers wheel listeners as it finds them; this one must be able to
-  // cancel the browser's zoom, so it says so explicitly.
+  store.board = tools
   el.addEventListener('wheel', onWheel, { passive: false })
-  resizeObserver = new ResizeObserver(() => {
-    store.viewport.w = el.clientWidth
-    store.viewport.h = el.clientHeight
-    if (!fitted) {
-      fitted = true
-      store.fit()
-    }
-  })
-  resizeObserver.observe(el)
+  window.addEventListener('resize', updateRoom)
+  updateRoom()
+  // The texts are measured a frame after they are drawn, which can still make
+  // the paper larger and would stop a scroll that is under way.
+  revealTimer = setTimeout(reveal, 60)
   el.focus({ preventScroll: true })
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(revealTimer)
   cancelTracking?.()
+  if (store.board === tools) {
+    store.board = null
+  }
   root.value?.removeEventListener('wheel', onWheel)
-  resizeObserver?.disconnect()
+  window.removeEventListener('resize', updateRoom)
+  clearChartRoom()
 })
 
 // Ending an edit removes the focused editor, and with nothing focused every
@@ -817,7 +875,8 @@ const CONNECTORS: { side: string, anchor: Anchor }[] = [
 ]
 
 function arrowEndStyle(p: Pt) {
-  return { left: `${p.x * store.camera.zoom + store.camera.x}px`, top: `${p.y * store.camera.zoom + store.camera.y}px` }
+  const { x, y, zoom } = camera.value
+  return { left: `${p.x * zoom + x}px`, top: `${p.y * zoom + y}px` }
 }
 
 /** The smallest box the selected item's text allows; a hint while resizing. */
@@ -829,14 +888,17 @@ const selectionBoxes = computed(() => store.selectedItems.map(item => ({
 
 const carriedOffset = (id: string) => carried.value?.ids.has(id) ? carried.value.offset : null
 const targetAnchor = computed(() => draftArrow.value && targetId.value ? outer(targetId.value) : null)
-
-defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.insertPictures(files, viewCentre()) })
 </script>
 
 <template>
+  <!-- Two layers, one under the tile's cover and one over it: the tile is part
+       of the paper, and things can be drawn across it. -->
+  <div class="ff-sheet" :class="`ff-paper-${store.doc?.paper ?? 'dark'}`" :style="{ ...placeStyle, backgroundSize: dots }" data-html2canvas-ignore />
   <div
     ref="root"
     class="ff-board"
+    :style="placeStyle"
+    data-html2canvas-ignore
     :class="`ff-paper-${store.doc?.paper ?? 'dark'}`"
     tabindex="0"
     role="application"
@@ -845,6 +907,7 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
     @pointermove="onPointermove"
     @pointerleave="pointer = null"
     @dblclick="onDblclick"
+    @click.stop
     @contextmenu="onContextmenu"
     @keydown="onKeydown"
     @copy="onCopy"
@@ -854,7 +917,6 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
     @drop="onDrop"
   >
     <div class="ff-world" :style="worldStyle">
-      <div class="ff-sheet" :style="paperStyle" />
       <FreeformItemView
         v-for="item in containers"
         :key="item.id"
@@ -878,7 +940,7 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
           :data-arrow="arrow.id"
           :style="{ '--ff-arrow': arrow.color }"
         >
-          <path :d="route.d" class="ff-arrow-grab" :style="{ strokeWidth: 12 / store.camera.zoom }" />
+          <path :d="route.d" class="ff-arrow-grab" :style="{ strokeWidth: 12 / zoom }" />
           <path :d="route.d" :style="{ strokeWidth: width, strokeDasharray: arrow.dashed ? `${width * 4} ${width * 3}` : undefined }" />
           <path v-if="start" :d="start.d" :class="{ 'ff-head': start.fill }" :style="{ strokeWidth: width }" />
           <path v-if="end" :d="end.d" :class="{ 'ff-head': end.fill }" :style="{ strokeWidth: width }" />
@@ -912,7 +974,7 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
             :key="side"
             :cx="anchorPoint(targetAnchor, anchor).x"
             :cy="anchorPoint(targetAnchor, anchor).y"
-            :r="3.5 / store.camera.zoom"
+            :r="3.5 / zoom"
           />
         </template>
       </svg>
@@ -969,21 +1031,23 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
       Double-click to add text or a shape.<br>Drop or paste text and pictures here.
     </p>
 
-    <FreeformInsertMenu v-if="insertMenu" :at="insertMenu.view" @pick="onInsert" />
-    <FreeformContextMenu v-if="contextMenu" :at="contextMenu.view" @done="contextMenu = null" />
+    <FreeformInsertMenu v-if="insertMenu" :at="insertMenu.view" :within="insertMenu.within" @pick="onInsert" />
+    <FreeformContextMenu v-if="contextMenu" :at="contextMenu.view" :within="contextMenu.within" @done="contextMenu = null" />
   </div>
 </template>
 
 <style scoped>
 .ff-board {
   --ff-accent: #5ddb8f;
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  position: absolute;
+  /* Over the marks and buttons on the tile's cover (3). */
+  z-index: 4;
   outline: none;
-  background: #121214;
+  pointer-events: auto;
+  /* Not the chart's own font and shadow. */
+  color: var(--ff-ink);
   font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  text-shadow: none;
   touch-action: none;
 }
 
@@ -1019,9 +1083,12 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
 
 .ff-sheet {
   position: absolute;
+  /* Under the cover. The tile is raised as a whole, so still over the rest. */
+  z-index: -1;
+  border-radius: 10px;
   background-color: var(--ff-sheet);
   background-image: radial-gradient(var(--ff-dot) 1px, transparent 1.2px);
-  background-size: 20px 20px;
+  box-shadow: 0 0 0 1px rgba(93, 219, 143, 0.6), 0 10px 40px rgba(0, 0, 0, 0.7);
 }
 
 .ff-lines {
@@ -1193,7 +1260,6 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
 .ff-canvas-frame {
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.12);
   pointer-events: none;
 }
 
@@ -1214,10 +1280,9 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
 
 .ff-hint {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  left: 0;
+  right: 0;
+  bottom: 7%;
   margin: 0;
   text-align: center;
   line-height: 1.6;
@@ -1225,5 +1290,24 @@ defineExpose({ openInsertMenu, viewCentre, addFiles: (files: File[]) => store.in
   color: var(--ff-ink);
   opacity: 0.45;
   pointer-events: none;
+}
+</style>
+
+<!-- About the tile the board is in, whose elements are not this component's. -->
+<style>
+/* Out of reach under the board, and they would only show through. */
+.ff-board ~ .cover-frame button {
+  display: none !important;
+}
+
+/* The chart's text colour is chosen for the chart's background. */
+.ff-sheet.ff-paper-dark ~ .item-title {
+  color: #ececf0;
+  text-shadow: none;
+}
+
+.ff-sheet.ff-paper-light ~ .item-title {
+  color: #1d1d20;
+  text-shadow: none;
 }
 </style>

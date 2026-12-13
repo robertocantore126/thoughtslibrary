@@ -19,6 +19,7 @@ import {
   MIN_FONT_SIZE,
   type Pt,
   type Rect,
+  TILE_SIZE,
 } from './types'
 
 /**
@@ -32,12 +33,25 @@ export function newId(): string {
   return crypto.randomUUID()
 }
 
+/**
+ * A place for the tile on a board from before boards were drawn around one:
+ * left of everything, since the middle may well be covered already.
+ */
+function placeTile(paper: Rect, items: readonly FreeformItem[]): Pt {
+  const free = items.filter(item => !item.treeParentId)
+  const y = paper.y + paper.h / 2
+  return free.length
+    ? { x: Math.min(...free.map(item => item.x)) - 40 - TILE_SIZE / 2, y }
+    : { x: paper.x + paper.w / 2, y }
+}
+
 export function createDoc(id: string): FreeformDoc {
   return {
     id,
     schemaVersion: FREEFORM_SCHEMA_VERSION,
     paper: 'dark',
     canvas: { x: 0, y: 0, w: CANVAS_DEFAULT_W, h: CANVAS_DEFAULT_H },
+    tile: { x: CANVAS_DEFAULT_W / 2, y: CANVAS_DEFAULT_H / 2 },
     items: [],
     arrows: [],
     updatedAt: Date.now(),
@@ -452,13 +466,15 @@ export function repairDoc(input: unknown, id: string): FreeformDoc | null {
     && arrow.from.itemId !== arrow.to.itemId)
   const canvas = raw.canvas
   const usable = !!canvas && [canvas.x, canvas.y, canvas.w, canvas.h].every(isNumber)
+  const paper = usable
+    ? { x: canvas.x, y: canvas.y, w: Math.max(CANVAS_MIN_W, canvas.w), h: Math.max(CANVAS_MIN_H, canvas.h) }
+    : { x: 0, y: 0, w: CANVAS_DEFAULT_W, h: CANVAS_DEFAULT_H }
   return {
     id,
     schemaVersion: FREEFORM_SCHEMA_VERSION,
     paper: raw.paper === 'light' ? 'light' : 'dark',
-    canvas: usable
-      ? { x: canvas.x, y: canvas.y, w: Math.max(CANVAS_MIN_W, canvas.w), h: Math.max(CANVAS_MIN_H, canvas.h) }
-      : { x: 0, y: 0, w: CANVAS_DEFAULT_W, h: CANVAS_DEFAULT_H },
+    canvas: paper,
+    tile: raw.tile && isNumber(raw.tile.x) && isNumber(raw.tile.y) ? { x: raw.tile.x, y: raw.tile.y } : placeTile(paper, items),
     items,
     arrows,
     updatedAt: isNumber(raw.updatedAt) ? raw.updatedAt : Date.now(),

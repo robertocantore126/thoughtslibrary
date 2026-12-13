@@ -100,6 +100,11 @@ export interface FreeformDoc {
   schemaVersion: number
   paper: 'dark' | 'light'
   canvas: Rect
+  /**
+   * Where on the board its chart tile sits (the middle of the cover). The board
+   * is drawn around the tile, at the chart's own scale.
+   */
+  tile: Pt
   /** Paint order, back to front. Also the sibling order of Tab children. */
   items: FreeformItem[]
   arrows: FreeformArrow[]
@@ -117,6 +122,9 @@ export const CANVAS_DEFAULT_H = 480
 export const CANVAS_MIN_W = 240
 export const CANVAS_MIN_H = 160
 export const CANVAS_MAX = 6000
+/** The tile as the board sees it: its cover, and a line or two of title. */
+export const TILE_SIZE = 130
+export const TILE_TITLE_H = 24
 /** Room kept between an item and the edge of the paper when it grows. */
 export const CANVAS_PADDING = 16
 

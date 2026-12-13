@@ -3,7 +3,7 @@ import type { Chart } from '../src/types'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clampChartZoom, MAX_CHART_ZOOM, MIN_CHART_ZOOM, wheelFactor } from '../src/composables/useChartZoom'
-import { grownCanvas, layoutBoxes, resizeBox } from '../src/freeform/layout'
+import { grownCanvas, layoutBoxes, resizeBox, tileRect } from '../src/freeform/layout'
 import { addArrow, addItems, addTreeChild, addTreeSibling, copyItems, createDoc, freeTransform, makeContainer, makeShape, makeText, moveInTree, moveItems, pasteClip, removeItems, repairDoc, setContainer } from '../src/freeform/ops'
 import { inlineChartFreeform, restoreChartFreeform } from '../src/freeform/portable'
 import { arrowRoute } from '../src/freeform/routing'
@@ -139,6 +139,26 @@ describe('repair', () => {
   it('refuses what is not a board at all', () => {
     expect(repairDoc(null, 'x')).toBeNull()
     expect(repairDoc({ items: 'no' }, 'x')).toBeNull()
+  })
+})
+
+describe('the tile a board is drawn around', () => {
+  const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+  it('is the middle of a new board, and stays where it was saved', () => {
+    const doc = createDoc('a')
+    expect(doc.tile).toEqual({ x: doc.canvas.w / 2, y: doc.canvas.h / 2 })
+    expect(repairDoc({ ...doc, tile: { x: 5, y: 6 } }, 'a')!.tile).toEqual({ x: 5, y: 6 })
+  })
+
+  it('goes beside the items of a board saved without one, never over them', () => {
+    const doc = docWith(makeShape('rect', { x: 360, y: 240 }), makeText({ x: 90, y: 300 }, 'left'))
+    const { tile: _tile, ...older } = doc
+    const read = repairDoc(older, doc.id)!
+    expect(read.items).toEqual(doc.items)
+    for (const box of boxesOf(read).values()) {
+      expect(overlap(tileRect(read.tile), box)).toBe(false)
+    }
   })
 })
 

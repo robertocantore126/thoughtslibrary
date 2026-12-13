@@ -11,6 +11,8 @@ import {
   type Pt,
   type Rect,
   type Size,
+  TILE_SIZE,
+  TILE_TITLE_H,
   TREE_LEVEL_GAP,
   TREE_SIBLING_GAP,
 } from './types'
@@ -174,6 +176,11 @@ export function contentBounds(doc: Pick<FreeformDoc, 'items'>, boxes: ReadonlyMa
     }
   }
   return unionRects(rects)
+}
+
+/** The part of the board its tile occupies. */
+export function tileRect(tile: Pt): Rect {
+  return { x: tile.x - TILE_SIZE / 2, y: tile.y - TILE_SIZE / 2, w: TILE_SIZE, h: TILE_SIZE + TILE_TITLE_H }
 }
 
 /**

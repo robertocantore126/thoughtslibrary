@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { Alignment } from '../../../freeform/ops'
-import type { Pt } from '../../../freeform/types'
+import type { Pt, Rect } from '../../../freeform/types'
 import { computed, onMounted, ref } from 'vue'
 import { useFreeformStore } from '../../../freeform/store'
 import { TEXT_PRESETS } from '../../../freeform/types'
 
-const props = defineProps<{ at: Pt }>()
+const props = defineProps<{ at: Pt, within: Rect }>()
 const emit = defineEmits<{ done: [] }>()
 
 const store = useFreeformStore()
@@ -17,8 +17,8 @@ onMounted(() => {
 })
 
 const style = computed(() => ({
-  left: `${Math.max(8, Math.min(props.at.x, store.viewport.w - size.value.w - 8))}px`,
-  top: `${Math.max(8, Math.min(props.at.y, store.viewport.h - size.value.h - 8))}px`,
+  left: `${Math.max(props.within.x, Math.min(props.at.x, props.within.x + props.within.w - size.value.w))}px`,
+  top: `${Math.max(props.within.y, Math.min(props.at.y, props.within.y + props.within.h - size.value.h))}px`,
 }))
 
 const items = computed(() => store.selectedItems)
@@ -98,9 +98,6 @@ function applyPreset(preset: typeof TEXT_PRESETS[number]) {
     <template v-else-if="!store.selectedArrow">
       <button type="button" @mousedown.prevent @click="act(store.selectAll)">
         Select all <kbd>Ctrl A</kbd>
-      </button>
-      <button type="button" @mousedown.prevent @click="act(store.fit)">
-        Fit the paper in view <kbd>Ctrl 0</kbd>
       </button>
       <button type="button" @mousedown.prevent @click="act(store.togglePaper)">
         {{ store.doc?.paper === 'light' ? 'Dark paper' : 'Light paper' }}

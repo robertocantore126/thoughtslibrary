@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { InsertKind } from '../../../freeform/store'
-import type { Pt } from '../../../freeform/types'
+import type { Pt, Rect } from '../../../freeform/types'
 import { computed } from 'vue'
 import { FREEFORM_SHAPES, shapePath } from '../../../freeform/shapes'
-import { useFreeformStore } from '../../../freeform/store'
 
-const props = defineProps<{ at: Pt }>()
+const props = defineProps<{ at: Pt, within: Rect }>()
 const emit = defineEmits<{ pick: [kind: InsertKind] }>()
 
 const WIDTH = 300
@@ -13,13 +12,11 @@ const HEIGHT = 330
 const ICON_W = 34
 const ICON_H = 22
 
-const store = useFreeformStore()
-
 const style = computed(() => ({
-  left: `${Math.max(8, Math.min(props.at.x, store.viewport.w - WIDTH - 8))}px`,
-  top: `${Math.max(8, Math.min(props.at.y, store.viewport.h - HEIGHT - 8))}px`,
+  left: `${Math.max(props.within.x, Math.min(props.at.x, props.within.x + props.within.w - WIDTH))}px`,
+  top: `${Math.max(props.within.y, Math.min(props.at.y, props.within.y + props.within.h - HEIGHT))}px`,
   width: `${WIDTH}px`,
-  maxHeight: `${Math.min(HEIGHT, store.viewport.h - 16)}px`,
+  maxHeight: `${Math.min(HEIGHT, props.within.h)}px`,
 }))
 
 // Each shape in miniature, at its own proportions.
@@ -69,6 +66,7 @@ const shapes = FREEFORM_SHAPES.map((entry) => {
   gap: 2px;
   padding: 6px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: #26262a;
   border: 1px solid #45454c;
   border-radius: 10px;

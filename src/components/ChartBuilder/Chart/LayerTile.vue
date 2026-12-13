@@ -6,9 +6,11 @@ import { v4 as uuidv4 } from 'uuid'
 import { computed } from 'vue'
 import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
+import { useFreeformStore } from '../../../freeform/store'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
+import FreeformBoard from '../Freeform/FreeformBoard.vue'
 
 const props = defineProps<{
   item: ChartItem
@@ -23,6 +25,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useStore()
+const freeform = useFreeformStore()
 const BASE_ITEM_SIZE_PX = 130
 let dragImageContainer: HTMLElement | null = null
 
@@ -101,6 +104,9 @@ const ratingColor = computed(() => {
   }
   return '#63ecff'
 })
+
+// The board is drawn inside its tile, so that it moves and zooms with the map.
+const isFreeformHost = computed(() => store.freeformItemId === props.item.id && store.freeformVisible && freeform.status === 'ready')
 
 const isSelected = computed(() =>
   store.selection?.kind === 'layer'
@@ -388,6 +394,7 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
     @dragover="allowDrop"
     @drop="handleDrop"
   >
+    <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
     <!-- Drag and right-click belong to the cover, not the whole tile, so the
     title below stays selectable and keeps its native context menu. See the
     matching note in Item.vue. -->
@@ -465,6 +472,10 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
   touch-action: pinch-zoom;
   pointer-events: auto;
   animation: layer-tile-in 0.18s ease-out both;
+}
+
+.layer-tile:has(> .ff-board) {
+  z-index: 30;
 }
 
 @keyframes layer-tile-in {

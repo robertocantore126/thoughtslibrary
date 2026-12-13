@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { ComputedRef, CSSProperties } from 'vue'
 import { computed } from 'vue'
+import { useChartPan } from '../../../composables/useChartPan'
 import { useStore } from '../../../store'
 import { BackgroundTypes, type Chart } from '../../../types'
 import Row from './Row.vue'
 import TileLinks from './TileLinks.vue'
 
 const store = useStore()
+useChartPan()
 
 const isFocusMode = computed(() => !!store.focusedTileId)
 

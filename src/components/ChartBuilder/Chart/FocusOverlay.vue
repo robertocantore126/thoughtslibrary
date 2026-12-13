@@ -414,7 +414,7 @@ onUnmounted(() => {
     grid tile has no map, then only the mindmap icon (no way back to No).
     Rendered after the tiles so it paints above them; not a drop target. -->
     <div
-      v-if="spotOffset && !spotDismissed"
+      v-if="spotOffset && !spotDismissed && !store.freeformVisible"
       class="mindmap-spot"
       :style="spotStyle()"
     >
