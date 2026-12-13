@@ -140,14 +140,7 @@ function isDirectionAvailable(direction: Direction): boolean {
     return false
   }
 
-  // The reserved mindmap spot is not a layer cell: the + button toward it is
-  // disabled, mirroring the store's guard in addLayerTile.
-  const key = `${target.x},${target.y}`
-  if (key === store.focusedMindmapSpotOffset) {
-    return false
-  }
-
-  return !store.focusedLayer?.[key]
+  return !store.focusedLayer?.[`${target.x},${target.y}`]
 }
 
 function addTile(direction: Direction) {

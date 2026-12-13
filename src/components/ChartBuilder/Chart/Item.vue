@@ -11,7 +11,6 @@ import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
 import FreeformBoard from '../Freeform/FreeformBoard.vue'
-import MindmapOverlay from './MindmapOverlay.vue'
 
 const props = defineProps(['item', 'index', 'title', 'number'])
 
@@ -46,14 +45,10 @@ const tileKey = computed(() => `${tileCoordinates.value.x},${tileCoordinates.val
 const isActiveTile = computed(() => store.activeTileKey === tileKey.value)
 const isFocusedTile = computed(() => !!props.item && store.focusedTileId === props.item.id)
 const isDimmed = computed(() => !!store.focusedTileId && !isFocusedTile.value)
-// The one tile whose mindmap is open hosts the overlay; the chart store's
-// mindmapKey is the Selection, so only the matching Item mounts it.
-const isMindmapHost = computed(() => !!props.item && store.mindmapKey?.kind === 'tile' && store.mindmapKey.key === tileKey.value)
 // The board is drawn inside its tile, so that it moves and zooms with the map.
 // In the layer view the tile's copy there takes over (LayerTile).
 const isFreeformHost = computed(() => !!props.item && store.freeformItemId === props.item.id
   && !store.focusedTileId && store.freeformVisible && freeform.status === 'ready')
-const hasMindmap = computed(() => !!props.item && !!store.chart.mindmaps?.[props.item.id])
 const rawThoughtAttachmentUrl = computed(() => {
   const isThoughtLike = props.item?.itemType === 'thought' || props.item?.coverURL === '/thought_tile.svg'
   if (!isThoughtLike) {
@@ -307,7 +302,6 @@ function deleteItem() {
       </div>
       <span v-if="props.item && store.tileHasLayer(props.item.id)" class="layer-indicator" aria-hidden />
       <span v-else-if="props.item?.notes?.trim()" class="notes-indicator" aria-hidden />
-      <span v-if="hasMindmap" class="mindmap-indicator" aria-hidden />
       <span v-if="props.item && store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
       <img
         v-if="thoughtAttachmentUrl"
@@ -336,7 +330,6 @@ function deleteItem() {
     <p v-if="props.item && store.chart.showTitles" class="item-title" :style="titleStyle">
       {{ store.chart.showNumbers && props.number ? `${props.number}. ` : '' }}{{ props.title }}
     </p>
-    <MindmapOverlay v-if="isMindmapHost" />
   </div>
 </template>
 
@@ -360,12 +353,6 @@ function deleteItem() {
 
 .item.focused {
   z-index: 2;
-}
-
-/* The map covers the whole window but is drawn inside its tile, so the tile
-   has to rise above the layer view (40) it may have been opened from. */
-.item:has(> .mindmap-overlay) {
-  z-index: 50;
 }
 
 /* Over its neighbours and the arrows (5), under the layer view (40). */
@@ -410,21 +397,8 @@ function deleteItem() {
   z-index: 2;
 }
 
-.mindmap-indicator {
-  /* Above the notes/layer dots so a tile can carry a map and notes at once. */
-  position: absolute;
-  right: 6px;
-  bottom: 22px;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: #63ecff;
-  pointer-events: none;
-  z-index: 2;
-}
-
 .freeform-indicator {
-  /* Beside the others rather than above: a tile can carry all three. */
+  /* Beside the notes or layer mark: a tile can carry both. */
   position: absolute;
   right: 22px;
   bottom: 6px;

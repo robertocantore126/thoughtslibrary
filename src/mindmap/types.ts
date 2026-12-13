@@ -4,31 +4,18 @@
  * layout and ops logic ports without renaming anything
  * (MINDMAP_NATIVE_AGENT_BRIEF §0.5). Plain, serializable JSON.
  *
+ * The app no longer makes mindmaps; this is the shape of the ones already
+ * stored (storage.ts).
+ *
  * Design rules (from the product spec):
  *  - IDs everywhere, never array indices, for references.
  *  - Relationships are independent from parent/child hierarchy.
  *  - Versioned schema with migrations.
  */
 
-export const SCHEMA_VERSION = '0.1.0'
+import type { TextRun } from '../freeform/types'
 
-/**
- * What one entry of the store's selection points at. The map holds four kinds
- * of selectable thing — topics, relationships, boundaries and a topic's image
- * — and Delete has to act on the right one, so the kind travels with the id
- * rather than being inferred by looking the id up in three collections and
- * seeing which hits (S4 §0.3).
- *
- * An `image` ref uses the OWNING topic's id: a topic renders exactly one
- * selectable image (the top slot, `Style.image`), so the id space is the
- * node id space, and the ref is alive only while that node still carries an
- * image (store.publish / refExists). Delete on an image clears the image
- * fields instead of removing the node.
- */
-export interface SelRef {
-  kind: 'node' | 'relationship' | 'group' | 'image'
-  id: string
-}
+export const SCHEMA_VERSION = '0.1.0'
 
 // ---------------------------------------------------------------------------
 // Core enums
@@ -87,9 +74,6 @@ export interface ShapePart {
   /** 'evenodd' is how a subpath cuts a hole. */
   rule?: 'nonzero' | 'evenodd'
 }
-
-/** Which of the four edges of a topic box an image is attached to. */
-export type ImageSlot = 'top' | 'bottom' | 'left' | 'right'
 
 /**
  * One cell of a gallery topic (T25): an attachment id plus the caption drawn
@@ -229,71 +213,9 @@ export interface Style {
   hidden?: boolean
 }
 
-export const DEFAULT_STYLE: Style = {
-  fill: undefined, // → theme branch palette
-  stroke: 'transparent',
-  borderWidth: 0,
-  borderStyle: 'solid',
-  cornerRadius: 10,
-  shape: 'rounded',
-  textColor: undefined, // → theme
-  fontSize: 14,
-  fontWeight: 400,
-  italic: false,
-  underline: false,
-  strikethrough: false,
-  opacity: 1,
-  shadow: false,
-  icon: undefined,
-  padding: 10,
-  align: 'center',
-}
-
 // ---------------------------------------------------------------------------
 // Rich text (topic titles)
 // ---------------------------------------------------------------------------
-
-/**
- * A styled segment of a topic title. The title is rendered as a sequence of
- * runs: plain text plus per-run emphasis and color. A missing color inherits
- * the theme/branch text color of the node.
- *
- * Block-level semantics (so pasted content keeps its spatial structure,
- * Draw.io-style): a run may open a paragraph gap, carry its own font size
- * (headings), or start a bullet-list item at a given nesting depth.
- */
-export interface TextRun {
-  text: string
-  bold?: boolean
-  italic?: boolean
-  underline?: boolean
-  /** CSS color; when absent the node/theme text color is used. */
-  color?: string
-  /** CSS background / highlight behind the run's glyphs (inline highlight). */
-  backgroundColor?: string
-  /** A CSS `font-family` stack, verbatim from the source. Absent = inherit. */
-  fontFamily?: string
-  /** Per-run font size in px (headings). Absent = node font size. */
-  fontSize?: number
-  /**
-   * A background that fills the WHOLE paragraph block rather than just the
-   * run's glyphs, plus the block's padding. Carried only on the
-   * paragraph-opening run; `runParagraphs` lifts them onto `RunParagraph` and
-   * the topic paints a filled rectangle behind the text (r-node parity).
-   */
-  blockBackground?: string
-  blockPadding?: number
-  /** Extra vertical gap before this run's paragraph (past a block boundary). */
-  paraGap?: boolean
-  /** >0 → this run starts a bullet-list item at this depth (1 = top level). */
-  listIndent?: number
-  /**
-   * Struck through. It sits here rather than only on `Style` because a run is
-   * the level the user selects at: `Style.strikethrough` crosses out the whole
-   * topic, this crosses out the words they highlighted (S4 Lane A, T04).
-   */
-  strike?: boolean
-}
 
 // ---------------------------------------------------------------------------
 // Task
@@ -392,14 +314,6 @@ export interface Group {
    */
   borderWidth?: number
 }
-
-/**
- * The thickness a boundary is drawn with when `Group.borderWidth` is absent.
- * It lives next to the field because two sides read it — the renderer to paint
- * and the Inspector to show which preset is selected — and a second hand-written
- * 1.5 in the UI is how the two quietly disagree.
- */
-export const DEFAULT_GROUP_BORDER_WIDTH = 1.5
 
 export interface Summary {
   id: string

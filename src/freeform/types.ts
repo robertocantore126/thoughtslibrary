@@ -1,11 +1,9 @@
-import type { TextRun } from '../mindmap/types'
 import type { FreeformShape } from './shapes'
 
 /**
  * A freeform note: one sheet of paper holding shapes, text, pictures,
  * containers and the arrows between them. It is the native counterpart of
- * r-node's freeform topic, and it shares nothing with the mindmap but the
- * text-run format: a board has no root and no mandatory tree.
+ * r-node's freeform topic: a board has no root and no mandatory tree.
  *
  * Coordinates are absolute board units. The paper has its own rectangle rather
  * than starting at 0,0, so growing it to the left or upwards is only a change
@@ -14,6 +12,45 @@ import type { FreeformShape } from './shapes'
  */
 
 export const FREEFORM_SCHEMA_VERSION = 1
+
+/**
+ * A styled segment of a text. The text is rendered as a sequence of
+ * runs: plain text plus per-run emphasis and color. A missing color inherits
+ * the text color of the item.
+ *
+ * Block-level semantics (so pasted content keeps its spatial structure,
+ * Draw.io-style): a run may open a paragraph gap, carry its own font size
+ * (headings), or start a bullet-list item at a given nesting depth.
+ */
+export interface TextRun {
+  text: string
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  /** CSS color; when absent the item's text color is used. */
+  color?: string
+  /** CSS background / highlight behind the run's glyphs (inline highlight). */
+  backgroundColor?: string
+  /** A CSS `font-family` stack, verbatim from the source. Absent = inherit. */
+  fontFamily?: string
+  /** Per-run font size in px (headings). Absent = the item's font size. */
+  fontSize?: number
+  /**
+   * A background that fills the WHOLE paragraph block rather than just the
+   * run's glyphs, plus the block's padding. Carried only on the
+   * paragraph-opening run.
+   */
+  blockBackground?: string
+  blockPadding?: number
+  /** Extra vertical gap before this run's paragraph (past a block boundary). */
+  paraGap?: boolean
+  /** >0 → this run starts a bullet-list item at this depth (1 = top level). */
+  listIndent?: number
+  /**
+   * Struck through. On the run, which is the level the user selects at.
+   */
+  strike?: boolean
+}
 
 export interface Pt {
   x: number

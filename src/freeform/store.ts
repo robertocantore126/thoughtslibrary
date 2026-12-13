@@ -1,4 +1,3 @@
-import type { TextRun } from '../mindmap/types'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 import { contentBounds, grownCanvas, layoutBoxes, tileRect, unionRects } from './layout'
@@ -40,6 +39,7 @@ import {
   type Pt,
   type Rect,
   type Size,
+  type TextRun,
 } from './types'
 
 const SAVE_DELAY_MS = 300

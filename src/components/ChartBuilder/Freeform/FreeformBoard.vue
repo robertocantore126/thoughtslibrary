@@ -17,11 +17,11 @@ import {
   tileRect,
 } from '../../../freeform/layout'
 import { dropBefore, freeTransform, moveInTree, moveItems, setContainer, updateArrows, updateItems, withDependents } from '../../../freeform/ops'
+import { plainToRuns, runsFromHtml } from '../../../freeform/richtext'
 import { anchorAt, anchorPoint, type ArrowRoute, arrowRoute, headPath } from '../../../freeform/routing'
 import { type InsertKind, useFreeformStore } from '../../../freeform/store'
 import { CANVAS_MIN_H, CANVAS_MIN_W, DEFAULT_ARROW_WIDTH, GRID, MIN_ITEM_SIZE, TILE_SIZE } from '../../../freeform/types'
 import { imagesFromDataTransfer } from '../../../helpers/imageDrop'
-import { plainToRuns, runsFromHtml } from '../../../mindmap/richtext'
 import { useStore } from '../../../store'
 import FreeformContextMenu from './FreeformContextMenu.vue'
 import FreeformInsertMenu from './FreeformInsertMenu.vue'

@@ -1,5 +1,5 @@
 import type { Anchor, ArrowHead, ConnectorStyle, Pt, Rect } from './types'
-import { type Bezier3, bezierEnterRect, bezierExitRect, bezierPoint, bezierSlice, segmentExitRect } from '../mindmap/geometry'
+import { type Bezier3, bezierEnterRect, bezierExitRect, bezierPoint, bezierSlice, segmentExitRect } from './geometry'
 
 /**
  * Arrow routes between two boxes, ported from r-node (src/layout/relationship.ts)

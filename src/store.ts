@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { v4 as uuidv4 } from 'uuid'
 import { createDoc } from './freeform/ops'
 import { writeDoc } from './freeform/storage'
-import { useMindmapStore } from './mindmap/store'
 import {
   BackgroundTypes,
   type Chart,
@@ -20,7 +19,6 @@ export interface State {
   collapsed: boolean
   selection: Selection | null
   notesPopupKey: Selection | null
-  mindmapKey: Selection | null
   // The tile whose freeform note is open, by item id. It only shows while that
   // tile is also the selected one (see freeformVisible), so nothing that
   // clears or moves the selection has to know about it.
@@ -347,36 +345,9 @@ function blockingParentTitles(chart: Chart, axis: 'x' | 'y', minDimension: numbe
   return [...new Set(titles)]
 }
 
-// The mindmap entry spot, reserved in the focused tile's layer (Lane F): a
-// fixed cell — preferred bottom-right of the parent, "il primo tile in basso a
-// destra" — that no layer tile can occupy. It falls back clockwise from
-// south-east when that cell is out of bounds or already holds a layer tile (a
-// layer born before the spot existed), and returns null only when every
-// surrounding cell is taken or off-grid. Exported for the layer tests.
-export function reservedMindmapOffset(
-  parentCoord: { x: number, y: number },
-  size: ChartSize,
-  layer: RelatedLayer,
-): string | null {
-  const order = ['1,1', '0,1', '1,0', '-1,1', '-1,0', '0,-1', '1,-1', '-1,-1']
-  for (const offset of order) {
-    const delta = parseOffset(offset)
-    if (!isInBounds(parentCoord.x + delta.x, parentCoord.y + delta.y, size)) {
-      continue
-    }
-    if (layer[offset]) {
-      continue
-    }
-    return offset
-  }
-  return null
-}
-
 // First unoccupied in-bounds offset for the layer, scanning row-major.
-// "0,0" is the parent's own cell and is never stored; the reserved mindmap
-// spot is not a layer cell either, so auto-placement skips it.
+// "0,0" is the parent's own cell and is never stored.
 function firstEmptyLayerOffset(chart: Chart, parentCoord: { x: number, y: number }, layer: RelatedLayer): string | null {
-  const spot = reservedMindmapOffset(parentCoord, chart.size, layer)
   const minDx = -(parentCoord.x - 1)
   const maxDx = chart.size.x - parentCoord.x
   const minDy = -(parentCoord.y - 1)
@@ -388,9 +359,6 @@ function firstEmptyLayerOffset(chart: Chart, parentCoord: { x: number, y: number
         continue
       }
       const key = offsetKey(dx, dy)
-      if (key === spot) {
-        continue
-      }
       if (!layer[key]) {
         return key
       }
@@ -540,7 +508,6 @@ export const initialState = {
   collapsed: true,
   selection: null,
   notesPopupKey: null,
-  mindmapKey: null,
   freeformItemId: null,
   focusedTileId: null,
   resizeBlockMessage: null,
@@ -705,7 +672,6 @@ export const useStore = defineStore('store', {
       if (this.selection && !resolveItemAt(this.chart, this.selection)) {
         this.selection = null
         this.notesPopupKey = null
-        this.mindmapKey = null
       }
     },
     // Swaps one item's cover or attachment for a copy now held in the local
@@ -867,7 +833,6 @@ export const useStore = defineStore('store', {
       const item = this.chart.coordinates?.[key]
       this.selection = item ? { kind: 'tile', key } : null
       this.notesPopupKey = item && item.notes?.trim() ? { kind: 'tile', key } : null
-      this.mindmapKey = null
       this.freeformItemId = item && !this.notesPopupKey && this.chart.freeformNotes?.[item.id] ? item.id : null
     },
     markChartSaved() {
@@ -924,51 +889,9 @@ export const useStore = defineStore('store', {
       this.chart = { ...this.chart, freeformNotes }
       this.freeformItemId = null
     },
-    // Mindmaps are a grid-tile feature (Lane F): a layer tile never gets one.
-    // Opening a mindmap makes the whole editing session a single chart change
-    // — the snapshot is pushed once here, before any mindmap edit, and none
-    // are pushed while the overlay is open, so one Ctrl+Z after closing
-    // reverts the session. The notes popup is closed because the overlay's
-    // backdrop is near-opaque; left open, it would reappear on close.
-    openMindmap() {
-      if (!this.selection || this.selection.kind !== 'tile' || this.mindmapKey) {
-        return
-      }
-      this.mindmapKey = this.selection
-      this.notesPopupKey = null
-      this.freeformItemId = null
-      this.recordChartChange()
-    },
-    closeMindmap() {
-      this.mindmapKey = null
-    },
-    // Records which sheet a tile's mindmap lives in, called once when the
-    // overlay creates a fresh sheet. The chart carries the ID, never the
-    // sheet — the bytes live in the mindmaps IndexedDB store, because a chart
-    // goes to localStorage and one 400-topic map would eat the whole quota.
-    setMindmapSheetId(itemId: string, sheetId: string) {
-      this.chart = {
-        ...this.chart,
-        mindmaps: { ...(this.chart.mindmaps || {}), [itemId]: sheetId },
-      }
-    },
-    // The focus-layer spot's "Yes": creates and persists a blank sheet and
-    // records it on the tile WITHOUT opening the overlay, so the spot flips to
-    // the mindmap icon and the user opens the map from there. A refused write
-    // leaves the toggle in place (returns false).
-    async createMindmapForTile(itemId: string): Promise<boolean> {
-      const mindmap = useMindmapStore()
-      const sheetId = await mindmap.createBlankSheet()
-      if (!sheetId) {
-        return false
-      }
-      this.setMindmapSheetId(itemId, sheetId)
-      return true
-    },
     clearActiveTile() {
       this.selection = null
       this.notesPopupKey = null
-      this.mindmapKey = null
     },
     setActiveTileNote(note: string) {
       const selection = this.selection
@@ -1246,7 +1169,6 @@ export const useStore = defineStore('store', {
       this.freeformItemId = null
       this.selection = null
       this.notesPopupKey = null
-      this.mindmapKey = null
       this.focusedTileId = null
       this.resizeBlockMessage = null
       this.textUndoStack = []
@@ -1258,7 +1180,6 @@ export const useStore = defineStore('store', {
       this.chart = createEmptyChart()
       this.selection = null
       this.notesPopupKey = null
-      this.mindmapKey = null
       this.focusedTileId = null
       this.resizeBlockMessage = null
       this.textUndoStack = []
@@ -1302,11 +1223,6 @@ export const useStore = defineStore('store', {
       const layers = { ...(this.chart.relatedLayers || {}) }
       const layer = { ...(layers[p.parentId] || {}) }
       if (layer[targetOffset]) {
-        return
-      }
-      // The reserved mindmap spot is not a layer cell: the + button toward it
-      // must never create a tile that would cover the spot.
-      if (targetOffset === reservedMindmapOffset(parentCoord, this.chart.size, layer)) {
         return
       }
       layer[targetOffset] = createLayerTile()
@@ -1597,21 +1513,6 @@ export const useStore = defineStore('store', {
         return null
       }
       return state.chart.relatedLayers?.[state.focusedTileId] || null
-    },
-    // The relative offset of the reserved mindmap spot inside the focused
-    // tile's layer — the fixed cell (bottom-right preferred) that hosts the
-    // "Has mindmap?" Yes/No and then the mindmap icon. Null when the focused
-    // tile has no free surrounding cell.
-    focusedMindmapSpotOffset(state): string | null {
-      if (!state.focusedTileId) {
-        return null
-      }
-      const parentCoord = findItemCoord(state.chart.coordinates || {}, state.focusedTileId)
-      if (!parentCoord) {
-        return null
-      }
-      const layer = state.chart.relatedLayers?.[state.focusedTileId] || {}
-      return reservedMindmapOffset(parentCoord, state.chart.size, layer)
     },
     focusedTileCoord(state): { x: number, y: number } | null {
       if (!state.focusedTileId) {

@@ -4,11 +4,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { flattenRuns, paintRuns, readRuns, trimRuns } from '../../../freeform/editorDom'
 import { labelArea } from '../../../freeform/layout'
 import { isBlank } from '../../../freeform/ops'
+import { plainToRuns, runsFromHtml, runStyle } from '../../../freeform/richtext'
 import { shapePath } from '../../../freeform/shapes'
 import { imageUrl } from '../../../freeform/storage'
 import { useFreeformStore } from '../../../freeform/store'
 import { DEFAULT_FONT_SIZE } from '../../../freeform/types'
-import { plainToRuns, runsFromHtml, runStyle } from '../../../mindmap/richtext'
 
 const props = defineProps<{
   item: FreeformItem

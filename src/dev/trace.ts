@@ -147,9 +147,6 @@ export function installTrace(win: Window = window): void {
 interface AuditInput {
   chart: Chart
   focusedTileId?: string | null
-  mindmapSheetId?: string | null
-  saveState?: string
-  saveError?: string | null
 }
 
 async function auditStorage(chart: Chart, problems: Problem[]): Promise<Record<string, unknown>> {
@@ -406,34 +403,13 @@ function auditChart(input: AuditInput, problems: Problem[]): Record<string, unkn
   }
 }
 
-function auditSession(input: AuditInput, problems: Problem[]): void {
-  if (input.saveState === 'error') {
-    problems.push({
-      id: 'mindmap-save-failing',
-      sub: 'persist',
-      severity: 'error',
-      message: `The open mindmap is not saving: ${input.saveError || 'no reason recorded'}`,
-      where: 'src/mindmap/store.ts (flushSave)',
-    })
-  }
-
-  // Retried only on the next edit; a user who stops typing after a failure
-  // never gets another attempt.
-  if (input.saveState === 'pending' || input.saveState === 'saving') {
-    problems.push({
-      id: 'mindmap-save-in-flight',
-      sub: 'persist',
-      severity: 'info',
-      message: 'A mindmap save was still in flight when this was captured; unsaved edits may exist.',
-    })
-  }
-
+function auditSession(problems: Problem[]): void {
   if (typeof indexedDB === 'undefined') {
     problems.push({
       id: 'no-indexeddb',
       sub: 'persist',
       severity: 'error',
-      message: 'IndexedDB is unavailable, so no mindmap or image can be stored at all.',
+      message: 'IndexedDB is unavailable, so no note or image can be stored at all.',
     })
   }
 }
@@ -544,18 +520,11 @@ export async function buildReport(input: AuditInput): Promise<TraceReport> {
   }
 
   try {
-    auditSession(input, problems)
+    auditSession(problems)
   }
   catch {
     // Session checks read plain fields; if even that throws there is nothing
     // meaningful left to say about the session.
-  }
-
-  snapshot.mindmapSession = {
-    open: !!input.mindmapSheetId,
-    sheetId: input.mindmapSheetId ?? null,
-    saveState: input.saveState ?? null,
-    saveError: input.saveError ?? null,
   }
 
   // Anything the trace already recorded as gone wrong is promoted into

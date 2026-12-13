@@ -1,5 +1,4 @@
 import { onMounted, onUnmounted, readonly, ref, watch } from 'vue'
-import { useStore } from '../store'
 
 /**
  * The chart's own zoom.
@@ -77,19 +76,15 @@ export function useChartZoom() {
 
 /** Installed once, by the app shell. */
 export function useChartZoomControls() {
-  const store = useStore()
-
   function onWheel(event: WheelEvent) {
     if (!event.ctrlKey && !event.metaKey) {
       return
     }
-    // A map that zoomed itself has already claimed the event.
-    const claimed = event.defaultPrevented
     // Never the browser's zoom, wherever the pointer is: it would resize the
     // sidebars along with the chart, which is what this replaces.
     event.preventDefault()
     const target = event.target as Element
-    if (claimed || store.mindmapKey || target.closest('.notes-popup')) {
+    if (target.closest('.notes-popup')) {
       return
     }
     const overChart = !!target.closest('.chart-viewport, .focus-overlay')
@@ -104,9 +99,7 @@ export function useChartZoomControls() {
     const factor = factors[event.key]
     if (factor) {
       event.preventDefault()
-      if (!store.mindmapKey) {
-        setZoom(zoom.value * factor)
-      }
+      setZoom(zoom.value * factor)
     }
     else if (event.key === '0') {
       // Not prevented on purpose: the browser resets its own zoom on the same

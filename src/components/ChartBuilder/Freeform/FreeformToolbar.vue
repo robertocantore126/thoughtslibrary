@@ -16,9 +16,9 @@ import {
   BIconTypeUnderline,
 } from 'bootstrap-icons-vue'
 import { computed, ref } from 'vue'
+import { type Mark, runsToPlain, toggleMark } from '../../../freeform/richtext'
 import { useFreeformStore } from '../../../freeform/store'
 import { DEFAULT_ARROW_WIDTH, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE } from '../../../freeform/types'
-import { type Mark, runsToPlain, toggleMark } from '../../../mindmap/richtext'
 import FreeformColor from './FreeformColor.vue'
 
 const emit = defineEmits<{ add: [], pictures: [files: File[]] }>()

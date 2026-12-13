@@ -99,7 +99,7 @@ export function useChartPan() {
     swallowMenu = false
     const target = event.target as Element
     const viewport = chartViewport()
-    if ((event.button !== 1 && event.button !== 2) || stop || !viewport || store.mindmapKey
+    if ((event.button !== 1 && event.button !== 2) || stop || !viewport
       || !target.closest('.chart-viewport, .focus-overlay') || target.closest('.ff-menu')) {
       return
     }

@@ -1,6 +1,5 @@
-import type { TextRun } from '../mindmap/types'
-import { plainToRuns } from '../mindmap/richtext'
 import { treeChildren } from './layout'
+import { plainToRuns } from './richtext'
 import { type FreeformShape, isFreeformShape, shapeSize } from './shapes'
 import {
   type ArrowEnd,
@@ -19,6 +18,7 @@ import {
   MIN_FONT_SIZE,
   type Pt,
   type Rect,
+  type TextRun,
   TILE_SIZE,
 } from './types'
 

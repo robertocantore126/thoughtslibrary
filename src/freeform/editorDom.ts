@@ -1,5 +1,5 @@
-import type { TextRun } from '../mindmap/types'
-import { normaliseRuns, runStyle } from '../mindmap/richtext'
+import type { TextRun } from './types'
+import { normaliseRuns, runStyle } from './richtext'
 
 /**
  * Text runs to and from the contenteditable of a board item.
