@@ -13,6 +13,7 @@
 
 import type { Chart, ChartItem } from '../types'
 import { BackgroundTypes } from '../types'
+import { isIconTile, tilePicture, writtenText } from './iconTiles'
 
 // Geometry mirrored from the editor (Chart/index.vue, Row.vue, Item.vue). The
 // grid is reproduced at 1:1 CSS pixels and scaled as a whole, so every relative
@@ -141,7 +142,7 @@ function titleOf(item: ChartItem): string {
 }
 
 function hasNotes(item: ChartItem): boolean {
-  return !!item.notes?.trim()
+  return !!writtenText(item)
 }
 
 function starsHtml(item: ChartItem, className: string): string {
@@ -197,12 +198,9 @@ function tileHtml(item: ChartItem | null, number: number | null, ctx: ItemContex
       ? '<span class="pl-notes-marker"></span>'
       : ''
 
-  const attachment = item.itemType === 'thought' && item.attachmentURL
-    ? `<img class="pl-attachment" src="${escapeHtml(item.attachmentURL)}" alt="">`
-    : ''
-
-  const cover = item.coverURL
-    ? `<img class="pl-cover" src="${escapeHtml(item.coverURL)}" alt="">`
+  const picture = tilePicture(item)
+  const cover = picture
+    ? `<img class="pl-cover${isIconTile(item) ? ' pl-fills' : ''}" src="${escapeHtml(picture)}" alt="">`
     : ''
 
   const prefix = chart.showNumbers && number ? `${number}. ` : ''
@@ -213,7 +211,6 @@ function tileHtml(item: ChartItem | null, number: number | null, ctx: ItemContex
   return `<div class="pl-item"><div class="pl-cover-frame">${
     starsHtml(item, 'pl-rating')
   }${marker
-  }${attachment
   }${cover
   }</div>${
     title
@@ -450,9 +447,9 @@ function detailHtml(chart: Chart, ctx: ItemContext, options: PrintDocumentOption
   const blocks = entries.map((entry) => {
     const { item } = entry
     const notes = hasNotes(item)
-      ? `<div class="pl-notes">${options.renderNotes(item.notes as string)}</div>`
+      ? `<div class="pl-notes">${options.renderNotes(writtenText(item))}</div>`
       : ''
-    const attachment = item.itemType === 'thought' && item.attachmentURL
+    const attachment = isIconTile(item) && item.attachmentURL
       ? `<img class="pl-entry-attachment" src="${escapeHtml(item.attachmentURL)}" alt="">`
       : ''
 
@@ -528,6 +525,7 @@ body {
   justify-content: center;
 }
 .pl-cover { max-width: 100%; max-height: 100%; height: inherit; }
+.pl-cover.pl-fills { width: 100%; height: 100%; object-fit: cover; }
 .pl-item-title {
   margin: 0;
   font-size: 0.62rem;
@@ -559,19 +557,6 @@ body {
 }
 .pl-notes-marker { border-radius: 2px; background: #ff7f50; }
 .pl-layer-marker { border-radius: 50%; border: 2px solid #ffd700; background: transparent; }
-.pl-attachment {
-  position: absolute;
-  bottom: 5px;
-  left: 5px;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-  z-index: 3;
-}
-
 /* ---- detail pages ---------------------------------------------------- */
 .pl-heading {
   margin: 0 0 18px;

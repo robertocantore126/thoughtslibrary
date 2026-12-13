@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
 import { useFreeformStore } from '../../../freeform/store'
+import { isIconTile, tilePicture, writtenText } from '../../../helpers/iconTiles'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
@@ -69,16 +70,8 @@ const titleStyle: ComputedRef<CSSProperties> = computed(() => ({
   lineHeight: '1.2',
 }))
 
-const rawThoughtAttachmentUrl = computed(() => {
-  const isThoughtLike = props.item.itemType === 'thought' || props.item.coverURL === '/thought_tile.svg'
-  if (!isThoughtLike) {
-    return ''
-  }
-
-  return props.item.attachmentURL || ''
-})
-const itemCoverUrl = useResolvedImageUrl(() => props.item.coverURL)
-const thoughtAttachmentUrl = useResolvedImageUrl(() => rawThoughtAttachmentUrl.value)
+const picture = computed(() => tilePicture(props.item))
+const itemCoverUrl = useResolvedImageUrl(() => picture.value)
 const normalizedRating = computed(() => {
   const raw = props.item.rating
   if (!raw) {
@@ -238,7 +231,7 @@ function handleDragStart(ev: DragEvent) {
 
     const dragImg = new Image()
     dragImg.classList.add('dnd-img')
-    dragImg.src = itemCoverUrl.value || props.item.coverURL
+    dragImg.src = itemCoverUrl.value || picture.value
 
     const container = document.createElement('div')
     container.classList.add('dnd-container')
@@ -392,15 +385,8 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
           {{ '\u2605' }}
         </span>
       </div>
-      <span v-if="props.item.notes?.trim()" class="notes-indicator" aria-hidden />
+      <span v-if="writtenText(props.item)" class="notes-indicator" aria-hidden />
       <span v-if="store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
-      <img
-        v-if="thoughtAttachmentUrl"
-        :src="thoughtAttachmentUrl"
-        :data-stored-src="rawThoughtAttachmentUrl"
-        class="thought-attachment"
-        alt="Thought attachment"
-      >
       <button
         class="delete-button"
         data-html2canvas-ignore
@@ -412,8 +398,9 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
       <img
         v-if="props.item.coverURL"
         :src="itemCoverUrl"
-        :data-stored-src="props.item.coverURL"
+        :data-stored-src="picture"
         class="item-img"
+        :class="{ fills: isIconTile(props.item) }"
         :style="imgStyle"
       >
       <div v-else class="empty-cover" :style="coverFrameStyle" aria-hidden="true" />
@@ -531,18 +518,10 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
   border-radius: 6px;
 }
 
-.thought-attachment {
-  position: absolute;
-  bottom: 5px;
-  left: 5px;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
+.item-img.fills {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-  z-index: 3;
-  pointer-events: none;
 }
 
 .item-img:hover {

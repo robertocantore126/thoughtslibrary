@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   BIconBoundingBoxCircles,
+  BIconJournalText,
   BIconLink45deg,
   BIconListOl,
   BIconListUl,
@@ -15,19 +16,22 @@ import {
   BIconTypeUnderline,
   BIconX,
 } from 'bootstrap-icons-vue'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { cssZoomOf, useChartZoom } from '../../composables/useChartZoom'
-import { htmlToMarkdown, renderMarkdown } from '../../helpers/markdown'
 import { useStore } from '../../store'
+import DiaryBook from './DiaryBook.vue'
+import NoteEditor from './NoteEditor.vue'
 
 const store = useStore()
 
 const popupEl = ref<HTMLElement | null>(null)
-const editorEl = ref<HTMLElement | null>(null)
+/** The text the toolbar works on: the one written in last. */
+const editorEl = shallowRef<HTMLElement | null>(null)
 const pos = reactive({ left: 0, top: 0 })
 
 const visible = computed(() => store.notesPopupVisible)
 const note = computed(() => store.activeTileNote)
+const diary = computed(() => store.activeTile?.item.itemType === 'diary' ? store.activeTile.item : null)
 const tileTitle = computed(() => {
   const active = store.activeTile
   if (!active) {
@@ -74,27 +78,6 @@ function positionPopup() {
 
   pos.left = left
   pos.top = top
-}
-
-function syncEditorContent() {
-  if (!editorEl.value) {
-    return
-  }
-
-  // Never clobber the editor while the user is typing in it.
-  if (document.activeElement === editorEl.value) {
-    return
-  }
-
-  editorEl.value.innerHTML = renderMarkdown(note.value)
-}
-
-function onEditorInput() {
-  if (!editorEl.value) {
-    return
-  }
-
-  store.setActiveTileNote(htmlToMarkdown(editorEl.value.innerHTML))
 }
 
 function exec(command: string, value?: string) {
@@ -163,32 +146,7 @@ function applyColor(event: Event, command: 'foreColor' | 'hiliteColor') {
   exec(command, value)
 }
 
-function onEditorKeydown(event: KeyboardEvent) {
-  if (event.key === 'Tab') {
-    event.preventDefault()
-    exec(event.shiftKey ? 'outdent' : 'indent')
-  }
-
-  if (event.key === 'Escape') {
-    store.closeNotesPopup()
-  }
-}
-
-watch(visible, (isVisible) => {
-  if (isVisible) {
-    nextTick(() => {
-      positionPopup()
-      syncEditorContent()
-    })
-  }
-})
-
-watch(note, () => {
-  nextTick(() => {
-    positionPopup()
-    syncEditorContent()
-  })
-})
+watch([visible, note, () => store.activeTile?.item.id], () => nextTick(positionPopup))
 
 watch(useChartZoom().zoom, () => nextTick(positionPopup))
 
@@ -235,11 +193,12 @@ onUnmounted(() => {
     v-if="visible"
     ref="popupEl"
     class="notes-popup"
+    :class="{ 'diary-popup': diary }"
     :style="{ left: `${pos.left}px`, top: `${pos.top}px` }"
     data-html2canvas-ignore
   >
     <div class="notes-popup-header">
-      <span class="notes-popup-icon" aria-hidden="true"><BIconSticky /></span>
+      <span class="notes-popup-icon" aria-hidden="true"><BIconJournalText v-if="diary" /><BIconSticky v-else /></span>
       <span class="notes-popup-title">{{ tileTitle }}</span>
       <button
         v-if="store.activeFreeformId"
@@ -319,13 +278,20 @@ onUnmounted(() => {
         >
       </label>
     </div>
-    <div
-      ref="editorEl"
-      class="notes-editor"
-      contenteditable="true"
-      data-placeholder="Write notes... (Tab indents, Shift+Tab outdents)"
-      @input="onEditorInput"
-      @keydown="onEditorKeydown"
+    <DiaryBook
+      v-if="diary"
+      :key="diary.id"
+      :pages="diary.diary ?? []"
+      @write="store.writeActiveDiaryPage"
+      @focus-editor="el => editorEl = el"
+    />
+    <NoteEditor
+      v-else
+      :key="store.activeTile?.item.id"
+      :text="note"
+      placeholder="Write notes... (Tab indents, Shift+Tab outdents)"
+      @update="store.setActiveTileNote"
+      @focus-editor="el => editorEl = el"
     />
   </div>
 </template>
@@ -481,120 +447,9 @@ onUnmounted(() => {
   border-radius: 4px;
 }
 
-.notes-editor {
-  flex: 1;
-  min-height: 240px;
-  max-height: calc(72vh / var(--ui-zoom) - 96px);
-  overflow-y: auto;
-  padding: 12px 14px;
-  outline: none;
-  font-size: 0.9rem;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-  caret-color: var(--accent);
-}
-
-.notes-editor:empty::before {
-  content: attr(data-placeholder);
-  color: #666666;
-  pointer-events: none;
-}
-
-.notes-editor :deep(p) {
-  margin: 0 0 0.5em;
-}
-
-.notes-editor :deep(p:last-child) {
-  margin-bottom: 0;
-}
-
-.notes-editor :deep(h1),
-.notes-editor :deep(h2),
-.notes-editor :deep(h3),
-.notes-editor :deep(h4) {
-  margin: 0.4em 0 0.3em;
-  color: var(--accent);
-  line-height: 1.25;
-}
-
-.notes-editor :deep(h1) {
-  font-size: 1.15rem;
-}
-
-.notes-editor :deep(h2) {
-  font-size: 1.05rem;
-}
-
-.notes-editor :deep(h3),
-.notes-editor :deep(h4) {
-  font-size: 0.95rem;
-}
-
-.notes-editor :deep(ul),
-.notes-editor :deep(ol) {
-  margin: 0 0 0.5em;
-  padding-left: 1.5em;
-}
-
-.notes-editor :deep(li) {
-  margin-bottom: 0.15em;
-}
-
-.notes-editor :deep(blockquote) {
-  margin: 0 0 0.5em;
-  padding-left: 0.8em;
-  border-left: 3px solid var(--accent);
-  opacity: 0.9;
-}
-
-.notes-editor :deep(code) {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  padding: 0.1em 0.35em;
-  font-size: 0.85em;
-}
-
-.notes-editor :deep(pre) {
-  background: rgba(0, 0, 0, 0.5);
-  border-radius: 8px;
-  padding: 10px;
-  overflow-x: auto;
-  margin: 0 0 0.5em;
-}
-
-.notes-editor :deep(pre code) {
-  background: transparent;
-  padding: 0;
-}
-
-.notes-editor :deep(a) {
-  color: #7fd4ff;
-}
-
-.notes-editor :deep(hr) {
-  border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.25);
-  margin: 0.6em 0;
-}
-
-.notes-editor :deep(table) {
-  border-collapse: collapse;
-  margin: 0 0 0.5em;
-}
-
-.notes-editor :deep(th),
-.notes-editor :deep(td) {
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  padding: 4px 8px;
-}
-
-.notes-editor :deep(del) {
-  opacity: 0.6;
-}
-
-.notes-editor :deep(img) {
-  max-width: 100%;
-  border-radius: 6px;
+.notes-popup.diary-popup {
+  width: 900px;
+  border-color: rgba(240, 189, 98, 0.6);
 }
 
 @media screen and (max-width: 1000px) {

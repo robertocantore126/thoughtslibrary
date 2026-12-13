@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 130" role="img" aria-label="Diary tile">
+  <defs>
+    <linearGradient id="diaryBg" x1="0%" x2="100%" y1="0%" y2="100%">
+      <stop offset="0%" stop-color="#2c2620" />
+      <stop offset="100%" stop-color="#1b1714" />
+    </linearGradient>
+  </defs>
+  <rect width="130" height="130" rx="12" fill="url(#diaryBg)" />
+  <path d="M65 41c-9-7-22-9-38-8v56c16-1 29 1 38 8 9-7 22-9 38-8V33c-16-1-29 1-38 8z" fill="#f0bd62" />
+  <path d="M65 41v56" stroke="#2c2620" stroke-width="3" />
+  <path d="M36 47c7 0 14 1 20 4M36 58c7 0 14 1 20 4M36 69c7 0 14 1 20 4M94 47c-7 0-14 1-20 4M94 58c-7 0-14 1-20 4" fill="none" stroke="#6b4e1f" stroke-linecap="round" stroke-width="3.5" />
+</svg>

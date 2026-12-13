@@ -77,9 +77,9 @@ export function createChartItem(item: Result): ChartItem {
   else if (isThoughtResult(item)) {
     return {
       id: uuidv4(),
-      title: item.title || 'Thought',
+      title: item.title || (item.type === 'diary' ? 'Diary' : 'Thought'),
       coverURL: item.imageURL,
-      itemType: 'thought',
+      itemType: item.type,
       attachmentURL: item.attachmentURL,
     }
   }

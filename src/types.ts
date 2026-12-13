@@ -7,10 +7,18 @@ export interface ChartItem {
   title: string
   creator?: string
   coverURL: string
-  itemType?: 'thought'
-  attachmentURL?: string
+  itemType?: 'thought' | 'diary'
+  attachmentURL?: string // the picture a thought or diary shows instead of its icon
   notes?: string
+  diary?: DiaryPage[] // a diary's pages in order; it has no `notes`
   rating?: number
+}
+
+/** A page of a diary: Markdown, and when it was begun and last written on. */
+export interface DiaryPage {
+  text: string
+  startedAt?: string // ISO; absent while the page is blank
+  editedAt?: string
 }
 
 // Key is a RELATIVE offset from the parent tile: `${dx},${dy}`.
@@ -183,7 +191,7 @@ export interface ThoughtResult {
   title: string
   imageURL: string
   attachmentURL?: string
-  type: 'thought'
+  type: 'thought' | 'diary'
 }
 
 export type Period = 'overall' | '7day' | '1month' | '3month' | '6month' | '12month'

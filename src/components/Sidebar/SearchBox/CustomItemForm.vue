@@ -2,6 +2,7 @@
 import type { Ref } from 'vue'
 import { ref } from 'vue'
 import { storeLocalImage } from '../../../helpers/assets'
+import { TILE_ICONS } from '../../../helpers/iconTiles'
 
 const emit = defineEmits([
   'updateResults',
@@ -51,17 +52,17 @@ function buildResultItem() {
   }
 }
 
-function buildThoughtItem() {
-  const typedTitle = titleInput.value.value?.trim() || 'Thought'
+function buildIconItem(type: 'thought' | 'diary') {
+  const typedTitle = titleInput.value.value?.trim() || (type === 'diary' ? 'Diary' : 'Thought')
   const typedAttachment = urlInput.value.value?.trim()
-  const thought = {
+  const item = {
     title: typedTitle,
-    imageURL: '/thought_tile.svg',
+    imageURL: TILE_ICONS[type],
     attachmentURL: isSupportedImageUrl(typedAttachment) ? typedAttachment : undefined,
-    type: 'thought',
+    type,
   }
 
-  emit('updateResults', [thought])
+  emit('updateResults', [item])
 }
 
 async function processLocalFile(file: File) {
@@ -229,9 +230,15 @@ async function pasteFromClipboard() {
       Generate chart item
     </button>
     <button
-      @click="buildThoughtItem"
+      @click="buildIconItem('thought')"
     >
       Add thought item
+    </button>
+    <button
+      title="Dated pages to write on"
+      @click="buildIconItem('diary')"
+    >
+      Add diary item
     </button>
   </div>
 </template>
