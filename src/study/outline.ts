@@ -72,7 +72,7 @@ export function studyOutline(chart: Chart, group: TileGroup, boards: ReadonlyMap
   const tile = (item: ChartItem, depth: number) => {
     const title = [titles.get(item.id), item.creator?.trim()].filter(Boolean).join(' — ')
     lines.push(quiz ? `${'  '.repeat(depth)}[topic ${JSON.stringify(item.id)}] ${JSON.stringify(title)}` : `${'  '.repeat(depth)}${title}`)
-    const note = writtenText(item)
+    const note = writtenText(item).replace(/&nbsp;/g, ' ')
     if (note) {
       write(depth + 1, 'note', note)
     }

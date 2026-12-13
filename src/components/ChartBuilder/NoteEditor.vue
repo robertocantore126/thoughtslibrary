@@ -11,12 +11,27 @@ const editor = ref<HTMLElement | null>(null)
 function show() {
   // Never clobber the editor while the user is typing in it.
   if (editor.value && document.activeElement !== editor.value) {
-    editor.value.innerHTML = renderMarkdown(props.text)
+    // An empty line is empty to write on, not a line with a space in it.
+    editor.value.innerHTML = renderMarkdown(props.text).replace(/<p>&nbsp;<\/p>/g, '<p><br></p>')
   }
 }
 
 onMounted(show)
 watch(() => props.text, show, { flush: 'post' })
+
+function onInput() {
+  // The first line is bare text until it is made a paragraph like the others,
+  // and would be spaced differently once the note is opened again.
+  if (editor.value!.firstChild?.nodeType === Node.TEXT_NODE) {
+    document.execCommand('formatBlock', false, 'p')
+  }
+  emit('update', htmlToMarkdown(editor.value!.innerHTML))
+}
+
+function onFocus() {
+  document.execCommand('defaultParagraphSeparator', false, 'p')
+  emit('focusEditor', editor.value!)
+}
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Tab') {
@@ -32,9 +47,9 @@ function onKeydown(event: KeyboardEvent) {
     class="notes-editor"
     contenteditable="true"
     :data-placeholder="placeholder"
-    @input="emit('update', htmlToMarkdown(editor!.innerHTML))"
+    @input="onInput"
     @keydown="onKeydown"
-    @focus="emit('focusEditor', editor!)"
+    @focus="onFocus"
   />
 </template>
 
