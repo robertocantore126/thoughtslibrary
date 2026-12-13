@@ -558,6 +558,12 @@ function openInsertMenu() {
   insertMenu.value = { view: { x: within.x + within.w / 2 - 150, y: within.y }, within, at: freeSpot() }
 }
 
+function closeContextMenu() {
+  contextMenu.value = null
+  // The colour wheel may have had the focus, and the shortcuts need it here.
+  root.value?.focus({ preventScroll: true })
+}
+
 function onContextmenu(event: MouseEvent) {
   const el = event.target as HTMLElement
   if (el.closest('[contenteditable]')) {
@@ -1033,7 +1039,7 @@ const targetAnchor = computed(() => draftArrow.value && targetId.value ? outer(t
     </p>
 
     <FreeformInsertMenu v-if="insertMenu" :at="insertMenu.view" :within="insertMenu.within" @pick="onInsert" />
-    <FreeformContextMenu v-if="contextMenu" :at="contextMenu.view" :within="contextMenu.within" @done="contextMenu = null" />
+    <FreeformContextMenu v-if="contextMenu" :at="contextMenu.view" :within="contextMenu.within" @done="closeContextMenu" />
   </div>
 </template>
 

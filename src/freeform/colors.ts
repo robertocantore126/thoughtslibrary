@@ -105,6 +105,37 @@ export function readableOn(color: string, background: string): string {
   return toHex(mixed)
 }
 
+// --- hue, saturation, lightness ---------------------------------------------
+
+/** Hue in degrees, the others in percent. */
+export interface Hsl {
+  h: number
+  s: number
+  l: number
+}
+
+export function hexToHsl(hex: string): Hsl {
+  const [r, g, b] = (parseColor(hex) ?? [0, 0, 0]).map(part => part / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const range = max - min
+  const l = (max + min) / 2
+  if (!range) {
+    return { h: 0, s: 0, l: l * 100 }
+  }
+  const sector = max === r ? (g - b) / range + 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4
+  return { h: sector * 60 % 360, s: range / (1 - Math.abs(2 * l - 1)) * 100, l: l * 100 }
+}
+
+export function hslToHex({ h, s, l }: Hsl): string {
+  const light = l / 100
+  const reach = s / 100 * Math.min(light, 1 - light)
+  return toHex([0, 8, 4].map((offset) => {
+    const k = (offset + h / 30) % 12
+    return 255 * (light - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1)))
+  }) as Rgb)
+}
+
 // --- recent picks -----------------------------------------------------------
 
 const RECENT_KEY = 'freeform-recent-colors'

@@ -2,7 +2,7 @@ import type { FreeformItem } from '../src/freeform/types'
 import domino from '@mixmark-io/domino'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { itemsToHtml, pastedRuns } from '../src/freeform/clipboard'
-import { INK_DARK, inkOn, PAPER_FILL, readableOn } from '../src/freeform/colors'
+import { hexToHsl, hslToHex, INK_DARK, inkOn, PAPER_FILL, readableOn } from '../src/freeform/colors'
 import { runsToPlain } from '../src/freeform/richtext'
 
 beforeAll(() => {
@@ -77,4 +77,11 @@ describe('copying items out', () => {
 it('picks the ink that reads on a fill', () => {
   expect(inkOn('#f0bd62')).toBe(INK_DARK)
   expect(inkOn('#1e3a4d')).not.toBe(INK_DARK)
+})
+
+it('turns a colour into hue, saturation and lightness and back', () => {
+  for (const hex of ['#ff646b', '#1e3a4d', '#00ff80', '#808080', '#000000', '#ffffff', '#7f00ff']) {
+    expect(hslToHex(hexToHsl(hex))).toBe(hex)
+  }
+  expect(hexToHsl('#0000ff')).toEqual({ h: 240, s: 100, l: 50 })
 })

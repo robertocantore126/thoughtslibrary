@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { Alignment } from '../../../freeform/ops'
 import type { Pt, Rect } from '../../../freeform/types'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { recentColors, SOFT_COLORS, TOPIC_COLORS } from '../../../freeform/colors'
 import { scaleText } from '../../../freeform/ops'
 import { useFreeformStore } from '../../../freeform/store'
 import { DEFAULT_FONT_SIZE, TEXT_PRESETS } from '../../../freeform/types'
+import FreeformColorWheel from './FreeformColorWheel.vue'
 
 const props = defineProps<{ at: Pt, within: Rect }>()
 const emit = defineEmits<{ done: [] }>()
@@ -14,14 +15,35 @@ const store = useFreeformStore()
 const menu = ref<HTMLElement | null>(null)
 const size = ref({ w: 190, h: 0 })
 
-onMounted(() => {
-  size.value = { w: menu.value!.offsetWidth, h: menu.value!.offsetHeight }
-})
+const wheel = ref<InstanceType<typeof FreeformColorWheel> | null>(null)
+const wheelSize = ref({ w: 204, h: 0 })
+const WHEEL_GAP = 8
 
-const style = computed(() => ({
-  left: `${Math.max(props.within.x, Math.min(props.at.x, props.within.x + props.within.w - size.value.w))}px`,
-  top: `${Math.max(props.within.y, Math.min(props.at.y, props.within.y + props.within.h - size.value.h))}px`,
+function measure() {
+  size.value = { w: menu.value!.offsetWidth, h: menu.value!.offsetHeight }
+  const panel = wheel.value?.$el as HTMLElement | undefined
+  if (panel) {
+    wheelSize.value = { w: panel.offsetWidth, h: panel.offsetHeight }
+  }
+}
+onMounted(measure)
+
+const place = computed(() => ({
+  x: Math.max(props.within.x, Math.min(props.at.x, props.within.x + props.within.w - size.value.w)),
+  y: Math.max(props.within.y, Math.min(props.at.y, props.within.y + props.within.h - size.value.h)),
 }))
+const style = computed(() => ({ left: `${place.value.x}px`, top: `${place.value.y}px` }))
+
+/** Beside the menu: on its right, or on its left where the right has no room. */
+const wheelStyle = computed(() => {
+  const { within } = props
+  const { w, h } = wheelSize.value
+  const right = place.value.x + size.value.w + WHEEL_GAP
+  const left = place.value.x - w - WHEEL_GAP
+  const last = within.x + within.w - w
+  const x = right <= last ? right : left >= within.x ? left : Math.max(within.x, last)
+  return { left: `${x}px`, top: `${Math.max(within.y, Math.min(place.value.y, within.y + within.h - h))}px` }
+})
 
 const items = computed(() => store.selectedItems)
 const count = computed(() => items.value.length)
@@ -40,6 +62,7 @@ const ALIGNMENTS: { how: Alignment, label: string, text: string }[] = [
 // --- colour -----------------------------------------------------------------
 
 const boxed = computed(() => items.value.some(item => item.kind === 'shape' || item.kind === 'container'))
+const recent = ref(recentColors())
 const colorRows = computed(() => {
   if (!hasText.value && !store.selectedArrow) {
     return []
@@ -47,7 +70,7 @@ const colorRows = computed(() => {
   return [
     { label: 'Color', colors: TOPIC_COLORS },
     { label: 'Soft', colors: boxed.value ? SOFT_COLORS[store.doc?.paper ?? 'dark'] : [] },
-    { label: 'Recent', colors: recentColors() },
+    { label: 'Recent', colors: recent.value },
   ].filter(row => row.colors.length)
 })
 const currentColor = computed(() => {
@@ -56,6 +79,14 @@ const currentColor = computed(() => {
     : boxed.value ? items.value.find(item => item.fill)?.fill : items.value[0]?.color
   return color && /^#[0-9a-f]{6}$/i.test(color) ? color : TOPIC_COLORS[0]
 })
+
+// The first colour from the wheel adds the Recent row while the menu is open.
+watch(() => colorRows.value.length, measure, { flush: 'post' })
+
+function pickFromWheel(color: string) {
+  store.colorSelected(color)
+  recent.value = recentColors()
+}
 
 function act(action: () => void) {
   action()
@@ -157,6 +188,15 @@ function applyPreset(preset: typeof TEXT_PRESETS[number]) {
       Delete <kbd>Del</kbd>
     </button>
   </div>
+  <!-- Stays open after a pick, to try colours one after the other. -->
+  <FreeformColorWheel
+    v-if="colorRows.length"
+    ref="wheel"
+    :style="wheelStyle"
+    :color="currentColor"
+    @pick="pickFromWheel"
+    @close="emit('done')"
+  />
 </template>
 
 <style scoped>
