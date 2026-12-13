@@ -2,7 +2,7 @@
 import type { FreeformClip } from '../../../freeform/ops'
 import type { Anchor, ArrowEnd, FreeformArrow, FreeformItem, Pt, Rect } from '../../../freeform/types'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { clearChartRoom, panChart, setChartRoom } from '../../../composables/useChartPan'
+import { panChart, reserveChartRoom } from '../../../composables/useChartPan'
 import { cssZoomOf, useChartZoom } from '../../../composables/useChartZoom'
 import { flattenRuns } from '../../../freeform/editorDom'
 import {
@@ -782,7 +782,7 @@ function updateRoom() {
   const paper = root.value.getBoundingClientRect()
   const grid = chart.getBoundingClientRect()
   const scale = cssZoomOf(chart)
-  setChartRoom({
+  reserveChartRoom({
     left: (grid.left - paper.left) / scale,
     top: (grid.top - paper.top) / scale,
     right: (paper.right - grid.right) / scale,
@@ -825,7 +825,7 @@ const tools = { openInsertMenu, addFiles: (files: File[]) => void store.insertPi
 
 let revealTimer: ReturnType<typeof setTimeout> | undefined
 
-watch([() => store.paper, zoom], updateRoom, { flush: 'post' })
+watch(() => store.paper, updateRoom, { flush: 'post' })
 
 // Menus are placed in screen pixels, which a zoom leaves pointing elsewhere.
 watch(zoom, () => {
@@ -837,7 +837,6 @@ onMounted(() => {
   const el = root.value!
   store.board = tools
   el.addEventListener('wheel', onWheel, { passive: false })
-  window.addEventListener('resize', updateRoom)
   updateRoom()
   // The texts are measured a frame after they are drawn, which can still make
   // the paper larger and would stop a scroll that is under way.
@@ -852,8 +851,6 @@ onBeforeUnmount(() => {
     store.board = null
   }
   root.value?.removeEventListener('wheel', onWheel)
-  window.removeEventListener('resize', updateRoom)
-  clearChartRoom()
 })
 
 // Ending an edit removes the focused editor, and with nothing focused every
