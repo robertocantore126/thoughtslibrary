@@ -82,7 +82,6 @@ const visualRows = computed<VisualRow[]>(() => {
           {{ store.chart.title }}
         </p>
       </div>
-      <TileGroups v-if="!isFocusMode" />
       <div class="row-flex" :style="{ gap: `${store.chart.gap}px`, padding: `${store.chart.gap}px`, paddingTop: store.chart.title ? `${store.chart.gap / 2}px` : `${store.chart.gap}px` }">
         <Row
           v-for="row in visualRows"
@@ -96,6 +95,7 @@ const visualRows = computed<VisualRow[]>(() => {
       to 15%, and arrows painted at full strength over it would be the only
       bright thing left on a chart the user has deliberately pushed back. -->
       <TileLinks v-if="!isFocusMode" :links="store.gridLinks" />
+      <TileGroups v-if="!isFocusMode" />
     </div>
   </div>
 </template>

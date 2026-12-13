@@ -687,9 +687,11 @@ export const useStore = defineStore('store', {
     // would otherwise have its new cover written onto whatever now sits in the
     // cell it started in. Deliberately not undoable — the picture is identical,
     // only its source changed, so it is not a change the user made.
-    replaceItemAsset(p: { itemId: string, field: 'coverURL' | 'attachmentURL', url: string }) {
+    // `from` is the picture that was copied: one the user has put there since
+    // must not be overwritten with it.
+    replaceItemAsset(p: { itemId: string, field: 'coverURL' | 'attachmentURL', from: string, url: string }) {
       const selection = findSelectionForItem(this.chart, p.itemId)
-      if (!selection) {
+      if (!selection || resolveItemAt(this.chart, selection)?.[p.field] !== p.from) {
         return
       }
 
@@ -698,19 +700,52 @@ export const useStore = defineStore('store', {
         [p.field]: p.url,
       }))
     },
+    // What dropping something on a full tile does: the tile takes its picture
+    // and keeps everything else - title, notes, freeform note, rating, layer,
+    // arrows. Only deleting a tile destroys what is on it.
+    changeTileImage(itemId: string, dropped: ChartItem) {
+      const selection = findSelectionForItem(this.chart, itemId)
+      const current = selection && resolveItemAt(this.chart, selection)
+      if (!selection || !current) {
+        return
+      }
+      // A tile made with + is still empty: it becomes what is dropped on it.
+      if (!current.title.trim() && !current.coverURL) {
+        const { title: _title, coverURL: _coverURL, ...own } = current
+        this.recordChartChange()
+        this.chart = applyItemUpdate(this.chart, selection, () => normalizeChartItem({ ...dropped, ...own }))
+        return
+      }
+      const isThought = (item: ChartItem) => item.itemType === 'thought' || item.coverURL === THOUGHT_ICON_URL
+      // The cover of a thought is its icon: the picture is the one attached.
+      const url = isThought(dropped) ? dropped.attachmentURL : dropped.coverURL
+      const field = isThought(current) ? 'attachmentURL' : 'coverURL'
+      if (!url || url === current[field]) {
+        return
+      }
+      this.recordChartChange()
+      this.chart = applyItemUpdate(this.chart, selection, item => ({
+        ...item,
+        [field]: url,
+      }))
+    },
     syncItemsFromCoordinates() {
       this.chart = {
         ...this.chart,
         items: itemsFromCoordinates(this.chart.coordinates || {}, this.chart.size),
       }
     },
-    // For overriding the existing item (e.g. adding to a null slot, or removing an item)
+    // Fills an empty cell, or empties one. A full one only changes its picture.
     addItem(payload: { item: ChartItem | null, index: number }) {
       const coords = { ...(this.chart.coordinates || {}) }
       const { x, y } = indexToCoord(payload.index, this.chart.size.x)
       const key = coordKey(x, y)
       const previous = coords[key]
 
+      if (payload.item && previous) {
+        this.changeTileImage(previous.id, payload.item)
+        return
+      }
       if (payload.item) {
         coords[key] = normalizeChartItem(payload.item)
       }
@@ -718,13 +753,11 @@ export const useStore = defineStore('store', {
         delete coords[key]
       }
 
-      // Removing (or overwriting) a parent removes its whole layer.
+      // Removing a parent removes its whole layer.
       let layers = this.chart.relatedLayers
-      if (previous && (!payload.item || previous.id !== coords[key]?.id)) {
-        if (layers?.[previous.id]) {
-          const { [previous.id]: _removed, ...rest } = layers
-          layers = rest
-        }
+      if (previous && layers?.[previous.id]) {
+        const { [previous.id]: _removed, ...rest } = layers
+        layers = rest
       }
 
       this.chart = chartWithLayers(this.chart, layers || {})
@@ -1291,6 +1324,10 @@ export const useStore = defineStore('store', {
       const layers = { ...(this.chart.relatedLayers || {}) }
       const layer = { ...(layers[p.parentId] || {}) }
 
+      if (p.item && layer[p.offset]) {
+        this.changeTileImage(layer[p.offset].id, p.item)
+        return
+      }
       if (p.item) {
         layer[p.offset] = normalizeChartItem(p.item)
         layers[p.parentId] = layer

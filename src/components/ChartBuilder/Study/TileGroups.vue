@@ -311,15 +311,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- Drawn before the tiles, so that the colour is behind them. -->
-  <div class="tile-group-fills" data-html2canvas-ignore>
-    <div
-      v-for="{ group, box } in shown"
-      :key="group.id"
-      :class="{ lit: isLit(group) }"
-      :style="{ ...styleOf(box), '--group-color': group.color }"
-    />
-  </div>
   <div ref="root" class="tile-groups" data-html2canvas-ignore>
     <div
       v-for="{ group, box } in shown"
@@ -379,17 +370,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.tile-group-fills > div {
-  position: absolute;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--group-color) 18%, transparent);
-  pointer-events: none;
-}
-
-.tile-group-fills > .lit {
-  background: color-mix(in srgb, var(--group-color) 30%, transparent);
-}
-
 .tile-groups {
   position: absolute;
   left: 0;
