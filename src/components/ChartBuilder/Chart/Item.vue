@@ -237,14 +237,7 @@ async function handleDrop(ev: DragEvent) {
   await tryHandleExternalImageDrop(ev)
 }
 
-function handleTileClick(event: MouseEvent) {
-  if ((event.ctrlKey || event.metaKey) && props.item) {
-    event.preventDefault()
-    event.stopPropagation()
-    deleteItem()
-    return
-  }
-
+function handleTileClick() {
   if (!props.item) {
     return
   }

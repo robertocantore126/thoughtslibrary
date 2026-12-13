@@ -151,14 +151,7 @@ function addTile(direction: Direction) {
   store.addLayerTile({ parentId: props.parentId, fromOffset: props.offset, direction })
 }
 
-function handleTileClick(event: MouseEvent) {
-  if (event.ctrlKey || event.metaKey) {
-    event.preventDefault()
-    event.stopPropagation()
-    deleteLayerTile()
-    return
-  }
-
+function handleTileClick() {
   // The parent is a grid tile, not a member of its own layer - offset "0,0" is
   // never stored, so selectLayerTile would find nothing and select nothing,
   // leaving the focused tile's own notes and rating unreachable while focused.

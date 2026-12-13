@@ -168,7 +168,7 @@ function follow(event: MouseEvent, from: { x: number, y: number }, group?: TileG
     }
     const area = draft.value?.area
     if (moved) {
-      // The click that follows would delete the tile it lands on.
+      // The click that follows would select the tile it lands on.
       const swallow = (click: MouseEvent) => {
         click.preventDefault()
         click.stopPropagation()
