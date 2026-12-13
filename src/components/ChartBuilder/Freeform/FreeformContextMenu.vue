@@ -2,8 +2,10 @@
 import type { Alignment } from '../../../freeform/ops'
 import type { Pt, Rect } from '../../../freeform/types'
 import { computed, onMounted, ref } from 'vue'
+import { recentColors, SOFT_COLORS, TOPIC_COLORS } from '../../../freeform/colors'
+import { scaleText } from '../../../freeform/ops'
 import { useFreeformStore } from '../../../freeform/store'
-import { TEXT_PRESETS } from '../../../freeform/types'
+import { DEFAULT_FONT_SIZE, TEXT_PRESETS } from '../../../freeform/types'
 
 const props = defineProps<{ at: Pt, within: Rect }>()
 const emit = defineEmits<{ done: [] }>()
@@ -35,13 +37,36 @@ const ALIGNMENTS: { how: Alignment, label: string, text: string }[] = [
   { how: 'bottom', label: 'Align bottom', text: 'Bottom' },
 ]
 
+// --- colour -----------------------------------------------------------------
+
+const boxed = computed(() => items.value.some(item => item.kind === 'shape' || item.kind === 'container'))
+const colorRows = computed(() => {
+  if (!hasText.value && !store.selectedArrow) {
+    return []
+  }
+  return [
+    { label: 'Color', colors: TOPIC_COLORS },
+    { label: 'Soft', colors: boxed.value ? SOFT_COLORS[store.doc?.paper ?? 'dark'] : [] },
+    { label: 'Recent', colors: recentColors() },
+  ].filter(row => row.colors.length)
+})
+const currentColor = computed(() => {
+  const color = store.selectedArrow
+    ? store.selectedArrow.color
+    : boxed.value ? items.value.find(item => item.fill)?.fill : items.value[0]?.color
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? color : TOPIC_COLORS[0]
+})
+
 function act(action: () => void) {
   action()
   emit('done')
 }
 
 function applyPreset(preset: typeof TEXT_PRESETS[number]) {
-  store.patchSelected(() => ({ fontSize: preset.fontSize, fontWeight: preset.fontWeight }))
+  store.patchSelected(item => ({
+    ...scaleText(item, preset.fontSize / (item.fontSize ?? DEFAULT_FONT_SIZE)),
+    fontWeight: preset.fontWeight,
+  }))
 }
 </script>
 
@@ -103,6 +128,31 @@ function applyPreset(preset: typeof TEXT_PRESETS[number]) {
         {{ store.doc?.paper === 'light' ? 'Dark paper' : 'Light paper' }}
       </button>
     </template>
+    <div v-if="colorRows.length" class="ff-context-colors">
+      <div v-for="{ label, colors } in colorRows" :key="label" class="ff-context-swatches" role="group" :aria-label="label">
+        <span>{{ label }}</span>
+        <button
+          v-for="color in colors"
+          :key="color"
+          type="button"
+          class="ff-context-swatch"
+          :style="{ background: color }"
+          :title="color"
+          :aria-label="color"
+          @mousedown.prevent
+          @click="act(() => store.colorSelected(color))"
+        />
+      </div>
+      <div class="ff-context-swatches">
+        <label>
+          Custom
+          <input type="color" :value="currentColor" @change="act(() => store.colorSelected(($event.target as HTMLInputElement).value))">
+        </label>
+        <button type="button" class="ff-context-reset" @mousedown.prevent @click="act(() => store.colorSelected(undefined))">
+          Reset
+        </button>
+      </div>
+    </div>
     <button v-if="count || store.selectedArrow" type="button" class="ff-danger" @mousedown.prevent @click="act(store.remove)">
       Delete <kbd>Del</kbd>
     </button>
@@ -159,6 +209,61 @@ function applyPreset(preset: typeof TEXT_PRESETS[number]) {
   margin: 4px 6px;
   border: none;
   border-top: 1px solid #3d3d44;
+}
+
+.ff-context-colors {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 7px 9px;
+  border-top: 1px solid #3d3d44;
+  border-bottom: 1px solid #3d3d44;
+  color: #8e8e98;
+  font-size: 11px;
+}
+
+.ff-context-swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ff-context-swatches > span {
+  width: 42px;
+}
+
+.ff-context .ff-context-swatch {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+}
+
+.ff-context .ff-context-swatch:hover {
+  border-color: #fff;
+}
+
+.ff-context-swatches label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+
+.ff-context-swatches input {
+  width: 34px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.ff-context .ff-context-reset {
+  width: auto;
+  padding: 3px 8px;
 }
 
 .ff-context .ff-danger {

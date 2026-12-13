@@ -16,6 +16,7 @@ import {
   BIconTypeUnderline,
 } from 'bootstrap-icons-vue'
 import { computed, ref } from 'vue'
+import { scaleText } from '../../../freeform/ops'
 import { type Mark, runsToPlain, toggleMark } from '../../../freeform/richtext'
 import { useFreeformStore } from '../../../freeform/store'
 import { DEFAULT_ARROW_WIDTH, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE } from '../../../freeform/types'
@@ -71,7 +72,7 @@ const fontSize = computed(() => first.value ? Math.round((first.value.fontSize ?
 function onFontSize(event: Event) {
   const size = Number((event.target as HTMLInputElement).value)
   if (size >= MIN_FONT_SIZE && size <= MAX_FONT_SIZE) {
-    store.patchSelected(() => ({ fontSize: size }))
+    store.patchSelected(item => scaleText(item, size / (item.fontSize ?? DEFAULT_FONT_SIZE)))
   }
 }
 

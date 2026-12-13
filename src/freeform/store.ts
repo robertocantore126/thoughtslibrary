@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, triggerRef } from 'vue'
+import { addRecentColor, PAPER_FILL } from './colors'
 import { contentBounds, grownCanvas, layoutBoxes, tileRect, unionRects } from './layout'
 import {
   addArrow,
@@ -112,6 +113,25 @@ export const useFreeformStore = defineStore('freeform', () => {
   const itemsById = computed(() => new Map(doc.value?.items.map(item => [item.id, item]) ?? []))
   const selectedItems = computed(() => doc.value?.items.filter(item => selectedIds.value.has(item.id)) ?? [])
   const selectedArrow = computed(() => doc.value?.arrows.find(arrow => arrow.id === selectedArrowId.value) ?? null)
+
+  /** The fill the user gave the item, or the container it is in, if any. */
+  function fillBehind(item: FreeformItem | undefined): string | undefined {
+    const seen = new Set<string>()
+    while (item && !seen.has(item.id)) {
+      if (item.fill && item.kind !== 'text') {
+        return item.fill
+      }
+      // A shape covers what is behind it with the paper's own fill.
+      if (item.kind === 'shape') {
+        return undefined
+      }
+      seen.add(item.id)
+      item = item.containerId ? itemsById.value.get(item.containerId) : undefined
+    }
+    return undefined
+  }
+
+  const backgroundOf = (item: FreeformItem | undefined) => fillBehind(item) ?? PAPER_FILL[doc.value?.paper ?? 'dark']
 
   // --- saving ---------------------------------------------------------------
 
@@ -389,6 +409,8 @@ export const useFreeformStore = defineStore('freeform', () => {
     return hits.sort((a, b) => area(a) - area(b))[0]?.id
   }
 
+  const backgroundAt = (p: Pt) => backgroundOf(itemsById.value.get(containerAt(p) ?? ''))
+
   /** Add an item at a point; `from` also draws an arrow to it (a dropped arrow). */
   function insert(kind: InsertKind, at: Pt, from?: ArrowEnd) {
     commitTyping()
@@ -510,6 +532,28 @@ export const useFreeformStore = defineStore('freeform', () => {
   function patchSelected(edit: (item: FreeformItem) => Partial<FreeformItem>) {
     if (doc.value && selectedIds.value.size) {
       commit(updateItems(doc.value, selectedIds.value, edit))
+    }
+  }
+
+  /**
+   * Colour whatever is selected, the way r-node's topic menu does: the box
+   * where there is one, otherwise the words or the line. Undefined goes back
+   * to the paper's own colours.
+   */
+  function colorSelected(color: string | undefined) {
+    if (selectedArrowId.value) {
+      patchArrow({ color })
+    }
+    else {
+      patchSelected((item) => {
+        if (item.kind === 'text') {
+          return { color, runs: item.runs.map(({ color: _color, ...run }) => run) }
+        }
+        return item.kind === 'picture' ? {} : { fill: color }
+      })
+    }
+    if (color) {
+      addRecentColor(color)
     }
   }
 
@@ -647,6 +691,10 @@ export const useFreeformStore = defineStore('freeform', () => {
     patchSelected,
     patchArrow,
     connect,
+    colorSelected,
+    fillBehind,
+    backgroundOf,
+    backgroundAt,
     resizeText,
     reorder,
     align,

@@ -50,6 +50,18 @@ const SKIPPED_TAGS = new Set([
   'XML',
 ])
 
+/** r-node's heading sizes, for a text of the default size. */
+const HEADING_SIZES: Record<string, number> = { H1: 26, H2: 21, H3: 18, H4: 16, H5: 15, H6: 14 }
+
+/** Blocks a page sets apart with space above and below. */
+const SPACED_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE'])
+
+/** Blocks whose own paragraphs are not set apart. */
+const TIGHT_TAGS = new Set(['LI', 'TD', 'TH'])
+
+/** Blank text directly inside these is the source's indentation, not content. */
+const STRUCTURE_TAGS = new Set(['TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'UL', 'OL'])
+
 /** Tags that end the current paragraph when they open and when they close. */
 const BLOCK_TAGS = new Set([
   'P',
@@ -539,11 +551,150 @@ interface WalkState {
   started: boolean
   /** Text is inside a `pre`-like context: its whitespace is content. */
   preserveWhitespace: boolean
+  /** Set when reading for a note, whose text holds its own layout. */
+  note?: NoteState
+}
+
+/**
+ * A note has no paragraph model: the space between paragraphs, the bullets,
+ * the numbers and the tabs between cells are characters of its text.
+ */
+interface NoteState {
+  /** The pending break leaves an empty line. */
+  wide: boolean
+  /** Bullet or number waiting for the first text of its list item. */
+  marker: string
+  /** The lists around here, innermost last; `next` is null for bullets. */
+  lists: { next: number | null }[]
+  /** Depth of the Word list paragraph being read: Word writes no list tags. */
+  wordLevel: number
+  /** Depth of list items and cells, whose paragraphs are not set apart. */
+  tight: number
+  /** Cells opened in this row, tabs not yet written, and whether it has text. */
+  cells: number
+  tabs: number
+  rowHasText: boolean
+}
+
+/** Whether a block asks for no space on one side, as Google Docs lines do. */
+function hasNoMargin(style: Record<string, string>, side: 'top' | 'bottom'): boolean {
+  const parts = style.margin?.split(/\s+/) ?? []
+  const value = style[`margin-${side}`] ?? (side === 'top' ? parts[0] : parts[2] ?? parts[0])
+  return value !== undefined && Number.parseFloat(value) === 0
+}
+
+function plainText(node: DomLike): string {
+  return node.nodeType === TEXT_NODE
+    ? node.nodeValue ?? ''
+    : Array.from(node.childNodes ?? []).map(plainText).join('')
+}
+
+/** The characters owed before the next text: line breaks, then tabs or a bullet. */
+function takeLead(state: WalkState, note: NoteState): string {
+  // A paragraph inside the next cell of a row does not start a line.
+  const sameRow = note.tabs > 0 && note.rowHasText
+  const breaks = !state.started || !state.pendingBreak || sameRow ? '' : note.wide ? '\n\n' : '\n'
+  const lead = breaks + '\t'.repeat(note.tabs) + note.marker
+  Object.assign(note, { wide: false, marker: '', tabs: 0, rowHasText: true })
+  state.pendingBreak = null
+  return lead
+}
+
+/** What an element means for the layout of a note. False skips its contents. */
+function openForNote(
+  state: WalkState,
+  note: NoteState,
+  node: DomLike,
+  tag: string,
+  style: Record<string, string>,
+  marks: Marks,
+  read: (name: string) => string | null,
+): boolean {
+  const wordList = style['mso-list'] ?? ''
+  if (/^ignore$/i.test(wordList)) {
+    // Word's own bullet, drawn with a symbol font: "·", "o" or "§".
+    const marker = plainText(node).trim()
+    note.marker = `${'  '.repeat(Math.max(0, note.wordLevel - 1))}${/^\w+[.)]$/.test(marker) ? marker : '•'} `
+    return false
+  }
+  const level = /\blevel(\d)/i.exec(wordList)
+  if (level) {
+    note.wordLevel = Number(level[1])
+  }
+
+  if (HEADING_SIZES[tag]) {
+    marks.fontSize = HEADING_SIZES[tag]
+  }
+  if (tag === 'FONT' && !style.color) {
+    marks.color = read('color') ?? marks.color
+  }
+  if (tag === 'MARK' && !marks.backgroundColor) {
+    marks.backgroundColor = '#ffe066'
+  }
+
+  if (isSpaced(note, tag, read) && state.started && !hasNoMargin(style, 'top')) {
+    note.wide = true
+  }
+  if (tag === 'UL' || tag === 'OL') {
+    note.lists.push({ next: tag === 'OL' ? Number.parseInt(read('start') ?? '1', 10) || 1 : null })
+  }
+  if (tag === 'LI') {
+    const list = note.lists[note.lists.length - 1] ?? { next: null }
+    const marker = list.next === null ? '•' : `${list.next++}.`
+    note.marker = `${'  '.repeat(Math.max(0, note.lists.length - 1))}${marker} `
+  }
+  if (tag === 'TR') {
+    Object.assign(note, { cells: 0, tabs: 0, rowHasText: false })
+  }
+  if (tag === 'TD' || tag === 'TH') {
+    note.tabs += note.cells++ > 0 ? 1 : 0
+  }
+  if (TIGHT_TAGS.has(tag)) {
+    note.tight++
+  }
+  return true
+}
+
+function closeForNote(
+  state: WalkState,
+  note: NoteState,
+  tag: string,
+  style: Record<string, string>,
+  read: (name: string) => string | null,
+) {
+  if (TIGHT_TAGS.has(tag)) {
+    note.tight--
+  }
+  if (tag === 'LI') {
+    note.marker = ''
+  }
+  if (tag === 'UL' || tag === 'OL') {
+    note.lists.pop()
+  }
+  if (isSpaced(note, tag, read) && state.started && !hasNoMargin(style, 'bottom')) {
+    note.wide = true
+  }
+}
+
+function isSpaced(note: NoteState, tag: string, read: (name: string) => string | null): boolean {
+  return SPACED_TAGS.has(tag) && note.tight === 0 && !(read('class') ?? '').startsWith('MsoList')
 }
 
 /** Append text under the current marks, honouring the paste cap. */
 function pushText(state: WalkState, text: string, marks: Marks) {
   if (state.truncated || !text) {
+    return
+  }
+
+  if (state.note) {
+    const lead = takeLead(state, state.note)
+    const kept = text.slice(0, Math.max(0, state.limit - state.chars - lead.length))
+    state.truncated = kept.length < text.length
+    state.started = true
+    state.chars += lead.length + kept.length
+    const { bold, italic, underline, strike, color, backgroundColor, fontSize } = marks
+    // The lead is a run of its own: a bullet is not underlined with its text.
+    state.runs.push({ text: lead }, { text: kept, bold, italic, underline, strike, color, backgroundColor, fontSize })
     return
   }
 
@@ -642,10 +793,11 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
     }
     const text = collapseWhitespace(raw)
     // Whitespace-only text between block tags is layout, not content.
-    if (!text.trim() && (state.pendingBreak || !state.started)) {
+    const atStart = state.pendingBreak !== null || !state.started || !!state.note?.marker || !!state.note?.tabs
+    if (!text.trim() && atStart) {
       return
     }
-    pushText(state, text, marks)
+    pushText(state, state.note && atStart ? text.trimStart() : text, marks)
     return
   }
 
@@ -665,6 +817,10 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
   const read = (name: string): string | null => (getAttribute ? getAttribute.call(node, name) : null)
 
   if (tag === 'BR') {
+    // A second break in a row is an empty line.
+    if (state.note && state.pendingBreak) {
+      state.note.wide = true
+    }
     // A `<br>` never upgrades an already-pending block break to a soft one.
     state.pendingBreak = state.pendingBreak ?? 'soft'
     return
@@ -677,6 +833,10 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
 
   const style = parseStyleAttr(read('style'))
   const nextMarks = marksForElement(tag, style, marks)
+  const { note } = state
+  if (note && !openForNote(state, note, node, tag, style, nextMarks, read)) {
+    return
+  }
   const nextDepth = tag === 'UL' || tag === 'OL' ? listDepth + 1 : listDepth
   if (tag === 'LI') {
     // Depth 1 for a top-level list: `listIndent > 0` is what makes it a
@@ -706,6 +866,9 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
   }
 
   for (const child of Array.from(node.childNodes ?? [])) {
+    if (note && child.nodeType === TEXT_NODE && STRUCTURE_TAGS.has(tag) && !child.nodeValue?.trim()) {
+      continue
+    }
     walk(child, nextMarks, state, nextDepth)
     if (state.truncated) {
       break
@@ -713,6 +876,9 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
   }
 
   state.preserveWhitespace = outerPreserve
+  if (note) {
+    closeForNote(state, note, tag, style, read)
+  }
 
   if (isBlock) {
     state.pendingBreak = 'block'
@@ -732,7 +898,7 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
  * `white-space: pre-wrap`: the newlines the user typed are content, and
  * collapsing them would flatten a multi-line title on every commit.
  */
-export function runsFromDom(root: DomLike, preserveWhitespace = false, limit = MAX_PASTE_CHARS): TextRun[] {
+export function runsFromDom(root: DomLike, preserveWhitespace = false, limit = MAX_PASTE_CHARS, note = false): TextRun[] {
   const state: WalkState = {
     runs: [],
     chars: 0,
@@ -741,6 +907,9 @@ export function runsFromDom(root: DomLike, preserveWhitespace = false, limit = M
     pendingBreak: null,
     started: false,
     preserveWhitespace,
+    note: note
+      ? { wide: false, marker: '', lists: [], wordLevel: 1, tight: 0, cells: 0, tabs: 0, rowHasText: false }
+      : undefined,
   }
   walk(root, {}, state, 0)
   return normaliseRuns(state.runs)
@@ -759,10 +928,13 @@ export function runsFromDom(root: DomLike, preserveWhitespace = false, limit = M
  * every new element — an unknown tag cannot smuggle anything through a path
  * that only ever reads `nodeValue` and six CSS properties.
  *
+ * With `note` the layout of the page is written into the text itself, for a
+ * reader with no paragraphs or lists of its own (see NoteState).
+ *
  * Returns `[]` when the payload has no text, so a caller can fall back to the
  * `text/plain` flavour.
  */
-export function runsFromHtml(html: string, limit = MAX_PASTE_CHARS): TextRun[] {
+export function runsFromHtml(html: string, limit = MAX_PASTE_CHARS, note = false): TextRun[] {
   if (!html) {
     return []
   }
@@ -776,7 +948,7 @@ export function runsFromHtml(html: string, limit = MAX_PASTE_CHARS): TextRun[] {
 
   const doc = new Parser().parseFromString(html, 'text/html')
   const root = (doc?.body ?? doc?.documentElement) as DomLike | undefined
-  return root ? runsFromDom(root, false, limit) : []
+  return root ? runsFromDom(root, false, limit, note) : []
 }
 
 // ---------------------------------------------------------------------------
