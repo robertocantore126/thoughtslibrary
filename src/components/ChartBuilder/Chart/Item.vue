@@ -12,6 +12,7 @@ import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
 import FreeformBoard from '../Freeform/FreeformBoard.vue'
+import NotesPopup from '../NotesPopup.vue'
 
 const props = defineProps(['item', 'index', 'title', 'number'])
 
@@ -48,6 +49,7 @@ const isFocusedTile = computed(() => !!props.item && store.focusedTileId === pro
 const isDimmed = computed(() => !!store.focusedTileId && !isFocusedTile.value)
 // The board is drawn inside its tile, so that it moves and zooms with the map.
 // In the layer view the tile's copy there takes over (LayerTile).
+const isNotesHost = computed(() => !!props.item && store.notesPopupVisible && store.activeTile?.item.id === props.item.id && !store.focusedTileId)
 const isFreeformHost = computed(() => !!props.item && store.freeformItemId === props.item.id
   && !store.focusedTileId && store.freeformVisible && freeform.status === 'ready')
 const picture = computed(() => props.item ? tilePicture(props.item) : '')
@@ -262,6 +264,7 @@ function deleteItem() {
     @drop="handleDrop"
   >
     <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
+    <NotesPopup v-if="isNotesHost" />
     <!-- The cover is the drag handle and the right-click target rather than the
     whole tile, so the title below stays selectable and keeps the browser's own
     context menu for copying. Text inside a draggable element can't be selected -
@@ -336,7 +339,8 @@ function deleteItem() {
 }
 
 /* Over its neighbours and the arrows (5), under the layer view (40). */
-.item:has(> .ff-board) {
+.item:has(> .ff-board),
+.item:has(> .notes-popup) {
   z-index: 30;
 }
 

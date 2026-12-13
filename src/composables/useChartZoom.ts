@@ -84,9 +84,6 @@ export function useChartZoomControls() {
     // sidebars along with the chart, which is what this replaces.
     event.preventDefault()
     const target = event.target as Element
-    if (target.closest('.notes-popup')) {
-      return
-    }
     const overChart = !!target.closest('.chart-viewport, .focus-overlay')
     setZoom(zoom.value * wheelFactor(event), overChart ? { x: event.clientX, y: event.clientY } : undefined)
   }

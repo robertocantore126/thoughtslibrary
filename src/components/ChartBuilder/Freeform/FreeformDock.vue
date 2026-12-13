@@ -7,7 +7,7 @@ import {
   BIconX,
 } from 'bootstrap-icons-vue'
 import { computed, onMounted, onUnmounted, watch } from 'vue'
-import { cssZoomOf } from '../../../composables/useChartZoom'
+import { onChartScrollbar } from '../../../composables/useChartPan'
 import { setPendingSave } from '../../../freeform/storage'
 import { useFreeformStore } from '../../../freeform/store'
 import { useStore } from '../../../store'
@@ -41,23 +41,13 @@ watch(docId, (id) => {
   void (id ? freeform.open(id) : freeform.close())
 }, { flush: 'sync', immediate: true })
 
-function onScrollbar(event: MouseEvent): boolean {
-  const el = event.target as HTMLElement
-  if (!el.matches?.('.chart-viewport')) {
-    return false
-  }
-  const rect = el.getBoundingClientRect()
-  const scale = cssZoomOf(el)
-  return event.clientX > rect.left + el.clientWidth * scale || event.clientY > rect.top + el.clientHeight * scale
-}
-
 function onMousedownOutside(event: MouseEvent) {
   // Mousedown, like the text note, so that the click that follows can open
   // another tile's note without the two fighting. Only the left button: the
   // others drag the map, and so do its scrollbars and zoom buttons.
   if (event.button === 0 && docId.value
     && !(event.target as Element).closest('.ff-dock, .ff-board, .zoom-control')
-    && !onScrollbar(event)) {
+    && !onChartScrollbar(event)) {
     close()
   }
 }

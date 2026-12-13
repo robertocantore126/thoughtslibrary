@@ -12,6 +12,7 @@ import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
 import FreeformBoard from '../Freeform/FreeformBoard.vue'
+import NotesPopup from '../NotesPopup.vue'
 
 const props = defineProps<{
   item: ChartItem
@@ -99,6 +100,7 @@ const ratingColor = computed(() => {
 })
 
 // The board is drawn inside its tile, so that it moves and zooms with the map.
+const isNotesHost = computed(() => !!props.item && store.notesPopupVisible && store.activeTile?.item.id === props.item.id)
 const isFreeformHost = computed(() => store.freeformItemId === props.item.id && store.freeformVisible && freeform.status === 'ready')
 
 const isSelected = computed(() =>
@@ -363,6 +365,7 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
     @drop="handleDrop"
   >
     <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
+    <NotesPopup v-if="isNotesHost" />
     <!-- Drag and right-click belong to the cover, not the whole tile, so the
     title below stays selectable and keeps its native context menu. See the
     matching note in Item.vue. -->
@@ -436,7 +439,8 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
   animation: layer-tile-in 0.18s ease-out both;
 }
 
-.layer-tile:has(> .ff-board) {
+.layer-tile:has(> .ff-board),
+.layer-tile:has(> .notes-popup) {
   z-index: 30;
 }
 

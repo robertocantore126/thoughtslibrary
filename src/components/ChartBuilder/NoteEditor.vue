@@ -42,7 +42,7 @@ function onKeydown(event: KeyboardEvent) {
 .notes-editor {
   flex: 1;
   min-height: 240px;
-  max-height: calc(72vh / var(--ui-zoom) - 96px);
+  max-height: 640px;
   overflow-y: auto;
   padding: 12px 14px;
   outline: none;

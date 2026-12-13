@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import {
-  BIconBoundingBoxCircles,
-  BIconJournalText,
   BIconLink45deg,
   BIconListOl,
   BIconListUl,
   BIconQuote,
-  BIconSticky,
   BIconSubtract,
   BIconTextIndentLeft,
   BIconTextIndentRight,
@@ -14,71 +11,63 @@ import {
   BIconTypeItalic,
   BIconTypeStrikethrough,
   BIconTypeUnderline,
-  BIconX,
 } from 'bootstrap-icons-vue'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
-import { cssZoomOf, useChartZoom } from '../../composables/useChartZoom'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { onChartScrollbar, panFromLayer, reserveChartRoom, revealOnChart } from '../../composables/useChartPan'
+import { useChartZoom } from '../../composables/useChartZoom'
+import { TILE_SIZE } from '../../freeform/types'
 import { useStore } from '../../store'
 import DiaryBook from './DiaryBook.vue'
 import NoteEditor from './NoteEditor.vue'
 
+/**
+ * The text note or diary of a tile, drawn by that tile beside its cover, so it
+ * is moved and zoomed with the chart.
+ */
+
 const store = useStore()
+const { zoom } = useChartZoom()
+
+const GAP = 12
 
 const popupEl = ref<HTMLElement | null>(null)
 /** The text the toolbar works on: the one written in last. */
 const editorEl = shallowRef<HTMLElement | null>(null)
-const pos = reactive({ left: 0, top: 0 })
 
-const visible = computed(() => store.notesPopupVisible)
-const note = computed(() => store.activeTileNote)
 const diary = computed(() => store.activeTile?.item.itemType === 'diary' ? store.activeTile.item : null)
-const tileTitle = computed(() => {
-  const active = store.activeTile
-  if (!active) {
-    return ''
-  }
 
-  return active.item.title || `Tile (${active.x}, ${active.y})`
-})
+// The chart's CSS zoom is undone and applied again as a transform: text then
+// wraps the same at every zoom, which CSS zoom does not promise.
+const placeStyle = computed(() => ({
+  zoom: 1 / zoom.value,
+  left: `${(TILE_SIZE + GAP) * zoom.value}px`,
+  transform: `scale(${zoom.value})`,
+}))
 
-function positionPopup() {
-  if (!popupEl.value || !visible.value) {
+// --- formatting -------------------------------------------------------------
+
+/** Where the toolbar floats, in the note's own pixels: above the selected text. */
+const toolbarTop = ref<number | null>(null)
+/** The system's colour picker is open, which takes the selection away. */
+let picking = false
+
+function onSelectionchange() {
+  const selection = window.getSelection()
+  const popup = popupEl.value
+  const inside = !!selection?.rangeCount && !!editorEl.value?.contains(selection.anchorNode)
+  if (!popup || (picking && !inside)) {
     return
   }
-
-  const active = store.activeTile
-  if (!active) {
+  picking = false
+  if (!inside || selection.isCollapsed) {
+    toolbarTop.value = null
     return
   }
-
-  const index = (active.y - 1) * store.chart.size.x + (active.x - 1)
-  const tileEl = document.querySelector(`.item[data-index="${index}"]`) as HTMLElement | null
-  const host = popupEl.value.offsetParent as HTMLElement | null
-  if (!tileEl || !host) {
-    return
-  }
-
-  // Screen pixels to the panel's own.
-  const scale = cssZoomOf(host)
-  const tile = tileEl.getBoundingClientRect()
-  const area = host.getBoundingClientRect()
-  const tileRect = { left: tile.left / scale, top: tile.top / scale, width: tile.width / scale }
-  const hostRect = { left: area.left / scale, top: area.top / scale, width: area.width / scale, height: area.height / scale }
-  const gap = 12
-  const popupWidth = popupEl.value.offsetWidth
-  const popupHeight = popupEl.value.offsetHeight
-
-  let left = tileRect.left - hostRect.left + tileRect.width + gap
-  if (left + popupWidth > hostRect.width - 8) {
-    left = tileRect.left - hostRect.left - popupWidth - gap
-  }
-  left = Math.max(8, Math.min(left, hostRect.width - popupWidth - 8))
-
-  const top = Math.max(8, Math.min(tileRect.top - hostRect.top, hostRect.height - popupHeight - 8))
-
-  pos.left = left
-  pos.top = top
+  const rect = popup.getBoundingClientRect()
+  toolbarTop.value = (selection.getRangeAt(0).getBoundingClientRect().top - rect.top) / (rect.width / popup.offsetWidth)
 }
+
+const toolbarStyle = computed(() => ({ top: `${toolbarTop.value}px`, transform: `scale(${1 / zoom.value}) translateY(calc(-100% - 6px))` }))
 
 function exec(command: string, value?: string) {
   editorEl.value?.focus()
@@ -112,6 +101,7 @@ function addLink() {
 const savedColorRange = ref<Range | null>(null)
 
 function captureSelectionForColor() {
+  picking = true
   const selection = window.getSelection()
   const editor = editorEl.value
   if (!selection || !editor || selection.rangeCount === 0) {
@@ -146,81 +136,66 @@ function applyColor(event: Event, command: 'foreColor' | 'hiliteColor') {
   exec(command, value)
 }
 
-watch([visible, note, () => store.activeTile?.item.id], () => nextTick(positionPopup))
+// --- opening and closing ----------------------------------------------------
 
-watch(useChartZoom().zoom, () => nextTick(positionPopup))
-
-function handleWindowKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && store.notesPopupVisible) {
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
     store.closeNotesPopup()
   }
 }
 
-// Click anywhere outside the popup to dismiss it. This runs on mousedown, which
-// fires before the click that selects a tile - so clicking a different tile
-// closes this popup first and then opens that tile's own note, rather than the
-// two fighting over which one wins.
-function handleWindowPointerDown(event: MouseEvent) {
-  if (!store.notesPopupVisible) {
-    return
+// Mousedown fires before the click that selects a tile, so clicking another
+// tile closes this note and then opens that one's. Only the left button: the
+// others drag the chart, and so do its scrollbars and zoom buttons.
+function onWindowMousedown(event: MouseEvent) {
+  const target = event.target as Element
+  if (event.button === 0 && !popupEl.value?.contains(target) && !target.closest('.zoom-control') && !onChartScrollbar(event)) {
+    store.closeNotesPopup()
   }
-
-  const target = event.target as Node | null
-  if (target && popupEl.value?.contains(target)) {
-    return
-  }
-
-  store.closeNotesPopup()
 }
 
+function onWheel(event: WheelEvent) {
+  const text = (event.target as Element).closest('.notes-editor')
+  if (!text || text.scrollHeight <= text.clientHeight) {
+    panFromLayer(event)
+  }
+}
+
+let observer: ResizeObserver | null = null
+
 onMounted(() => {
-  window.addEventListener('keydown', handleWindowKeydown)
-  window.addEventListener('mousedown', handleWindowPointerDown)
-  window.addEventListener('scroll', positionPopup, true)
-  window.addEventListener('resize', positionPopup)
+  const el = popupEl.value!
+  reserveChartRoom(el)
+  revealOnChart(el)
+  observer = new ResizeObserver(() => reserveChartRoom(el))
+  observer.observe(el)
+  el.addEventListener('wheel', onWheel, { passive: false })
+  window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('mousedown', onWindowMousedown)
+  document.addEventListener('selectionchange', onSelectionchange)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleWindowKeydown)
-  window.removeEventListener('mousedown', handleWindowPointerDown)
-  window.removeEventListener('scroll', positionPopup, true)
-  window.removeEventListener('resize', positionPopup)
+  observer?.disconnect()
+  window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener('mousedown', onWindowMousedown)
+  document.removeEventListener('selectionchange', onSelectionchange)
 })
 </script>
 
 <template>
+  <!-- It is inside its tile, which has uses of its own for clicks and drops. -->
   <div
-    v-if="visible"
     ref="popupEl"
     class="notes-popup"
     :class="{ 'diary-popup': diary }"
-    :style="{ left: `${pos.left}px`, top: `${pos.top}px` }"
+    :style="placeStyle"
     data-html2canvas-ignore
+    @click.stop
+    @dragover.stop
+    @drop.stop
   >
-    <div class="notes-popup-header">
-      <span class="notes-popup-icon" aria-hidden="true"><BIconJournalText v-if="diary" /><BIconSticky v-else /></span>
-      <span class="notes-popup-title">{{ tileTitle }}</span>
-      <button
-        v-if="store.activeFreeformId"
-        class="notes-popup-close notes-popup-freeform"
-        type="button"
-        title="Open the freeform note"
-        aria-label="Open the freeform note"
-        @click="store.openFreeformNote"
-      >
-        <BIconBoundingBoxCircles />
-      </button>
-      <button
-        class="notes-popup-close"
-        type="button"
-        title="Close notes"
-        aria-label="Close notes"
-        @click="store.closeNotesPopup"
-      >
-        <BIconX />
-      </button>
-    </div>
-    <div class="notes-toolbar" role="toolbar" aria-label="Note formatting">
+    <div v-if="toolbarTop !== null" class="notes-toolbar" :style="toolbarStyle" role="toolbar" aria-label="Note formatting">
       <button type="button" title="Bold" aria-label="Bold" @mousedown.prevent @click="exec('bold')">
         <BIconTypeBold />
       </button>
@@ -288,7 +263,7 @@ onUnmounted(() => {
     <NoteEditor
       v-else
       :key="store.activeTile?.item.id"
-      :text="note"
+      :text="store.activeTileNote"
       placeholder="Write notes... (Tab indents, Shift+Tab outdents)"
       @update="store.setActiveTileNote"
       @focus-editor="el => editorEl = el"
@@ -299,88 +274,40 @@ onUnmounted(() => {
 <style scoped>
 .notes-popup {
   position: absolute;
+  top: 0;
   width: 500px;
-  max-width: calc(100% - 24px);
-  max-height: calc(72vh / var(--ui-zoom));
   display: flex;
   flex-direction: column;
-  z-index: 50;
+  box-sizing: border-box;
+  transform-origin: 0 0;
   background: #1c1c1e;
   border: 1px solid rgba(255, 127, 80, 0.6);
-  border-radius: 12px;
+  border-radius: 10px;
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65);
-  overflow: hidden;
-  animation: notes-popup-in 0.16s ease-out;
+  /* Not the chart's own lettering. */
+  color: #ececf0;
+  font-family: "Nunito", sans-serif;
+  text-shadow: none;
 }
 
-@keyframes notes-popup-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.notes-popup-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: rgba(255, 127, 80, 0.12);
-  border-bottom: 1px solid rgba(255, 127, 80, 0.3);
-}
-
-.notes-popup-icon {
-  display: inline-flex;
-  color: var(--accent);
-}
-
-.notes-popup-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--accent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.notes-popup-close {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: #cccccc;
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  padding: 0;
-}
-
-.notes-popup-freeform {
-  color: #5ddb8f;
-}
-
-.notes-popup-close:hover {
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+.notes-popup.diary-popup {
+  width: 440px;
+  border-color: rgba(240, 189, 98, 0.6);
 }
 
 .notes-toolbar {
+  position: absolute;
+  z-index: 1;
+  left: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  padding: 6px 8px;
-  background: #17171a;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: #222226;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  transform-origin: 0 0;
 }
 
 .notes-toolbar button {
@@ -445,20 +372,5 @@ onUnmounted(() => {
 .color-control input[type='color']::-webkit-color-swatch {
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 4px;
-}
-
-.notes-popup.diary-popup {
-  width: 900px;
-  border-color: rgba(240, 189, 98, 0.6);
-}
-
-@media screen and (max-width: 1000px) {
-  .notes-popup {
-    width: auto;
-    left: 8px !important;
-    right: 8px;
-    top: 8px !important;
-    max-width: none;
-  }
 }
 </style>

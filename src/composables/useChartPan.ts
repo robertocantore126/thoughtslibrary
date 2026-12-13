@@ -52,14 +52,68 @@ function applyRoom() {
   }
 }
 
-/** Make sure something drawn past the chart's edges, in chart pixels, fits. */
-export function reserveChartRoom(need: ChartRoom) {
+/** Make sure something drawn on the chart can be scrolled to, past its edges too. */
+export function reserveChartRoom(el: Element) {
+  const chart = document.querySelector('#chart')
+  if (!chart) {
+    return
+  }
+  const at = el.getBoundingClientRect()
+  const grid = chart.getBoundingClientRect()
+  const scale = cssZoomOf(chart)
+  const need: ChartRoom = {
+    left: (grid.left - at.left) / scale,
+    top: (grid.top - at.top) / scale,
+    right: (at.right - grid.right) / scale,
+    bottom: (at.bottom - grid.bottom) / scale,
+  }
   if (SIDES.some(side => need[side] > room[side])) {
     // Some more than asked for, so that a growing paper does not come back
     // here at every step of a drag.
     room = Object.fromEntries(SIDES.map(side => [side, need[side] > room[side] ? Math.ceil(need[side]) + 200 : room[side]])) as unknown as ChartRoom
     applyRoom()
   }
+}
+
+/** Scroll just far enough to see an element; its top left corner if it is too large. */
+export function revealOnChart(el: Element) {
+  const viewport = chartViewport()
+  if (!viewport) {
+    return
+  }
+  const scale = cssZoomOf(viewport)
+  const view = viewport.getBoundingClientRect()
+  const at = el.getBoundingClientRect()
+  const margin = 12 * scale
+  const shift = (start: number, end: number, from: number, size: number) =>
+    Math.min(start - from - margin, Math.max(0, end + margin - from - size * scale)) / scale
+  viewport.scrollBy({
+    left: shift(at.left, at.right, view.left, viewport.clientWidth),
+    top: shift(at.top, at.bottom, view.top, viewport.clientHeight),
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  })
+}
+
+/** Whether a press was on the chart's scrollbars, which belong to no tile. */
+export function onChartScrollbar(event: MouseEvent): boolean {
+  const el = event.target as HTMLElement
+  if (!el.matches?.('.chart-viewport')) {
+    return false
+  }
+  const rect = el.getBoundingClientRect()
+  const scale = cssZoomOf(el)
+  return event.clientX > rect.left + el.clientWidth * scale || event.clientY > rect.top + el.clientHeight * scale
+}
+
+/** The wheel over something drawn in the layer view, which is not inside what scrolls. */
+export function panFromLayer(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey || !(event.currentTarget as Element).closest('.focus-overlay')) {
+    return
+  }
+  event.preventDefault()
+  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1
+  const sideways = event.shiftKey && !event.deltaX
+  panChart((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit)
 }
 
 /** Show the chart's top left corner, where a chart starts. */

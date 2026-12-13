@@ -2,8 +2,8 @@
 import type { FreeformClip } from '../../../freeform/ops'
 import type { Anchor, ArrowEnd, FreeformArrow, FreeformItem, Pt, Rect } from '../../../freeform/types'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { panChart, reserveChartRoom } from '../../../composables/useChartPan'
-import { cssZoomOf, useChartZoom } from '../../../composables/useChartZoom'
+import { panFromLayer, reserveChartRoom } from '../../../composables/useChartPan'
+import { useChartZoom } from '../../../composables/useChartZoom'
 import { itemsToHtml, pastedRuns } from '../../../freeform/clipboard'
 import {
   type CanvasCorner,
@@ -785,19 +785,9 @@ function onDrop(event: DragEvent) {
 
 /** Make the chart scroll far enough to reach every edge of the paper. */
 function updateRoom() {
-  const chart = document.querySelector('#chart')
-  if (!root.value || !chart) {
-    return
+  if (root.value) {
+    reserveChartRoom(root.value)
   }
-  const paper = root.value.getBoundingClientRect()
-  const grid = chart.getBoundingClientRect()
-  const scale = cssZoomOf(chart)
-  reserveChartRoom({
-    left: (grid.left - paper.left) / scale,
-    top: (grid.top - paper.top) / scale,
-    right: (paper.right - grid.right) / scale,
-    bottom: (paper.bottom - grid.bottom) / scale,
-  })
 }
 
 /** Bring the paper into view, or its tile when the paper is larger than that. */
@@ -820,15 +810,10 @@ function reveal() {
   })
 }
 
-/** In the layer view the board is not inside what scrolls, so it says so itself. */
 function onWheel(event: WheelEvent) {
-  if (event.ctrlKey || event.metaKey || !root.value?.closest('.focus-overlay') || (event.target as HTMLElement).closest('.ff-menu')) {
-    return
+  if (!(event.target as HTMLElement).closest('.ff-menu')) {
+    panFromLayer(event)
   }
-  event.preventDefault()
-  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1
-  const sideways = event.shiftKey && !event.deltaX
-  panChart((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit)
 }
 
 const tools = { openInsertMenu, addFiles: (files: File[]) => void store.insertPictures(files, freeSpot()) }
