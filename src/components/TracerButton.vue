@@ -8,11 +8,9 @@
 // problem instead of to the whole session.
 import { computed, onMounted, ref } from 'vue'
 import { buildReport, installTrace, tracer } from '../dev/trace'
-import { useMindmapStore } from '../mindmap/store'
 import { useStore } from '../store'
 
 const store = useStore()
-const mindmap = useMindmapStore()
 
 const busy = ref(false)
 // Shown for a moment after a capture, then gone: a permanent badge would sit
@@ -43,9 +41,6 @@ async function capture() {
     const report = await buildReport({
       chart: store.chart,
       focusedTileId: store.focusedTileId ?? null,
-      mindmapSheetId: mindmap.sheet?.sheetId ?? null,
-      saveState: mindmap.saveState,
-      saveError: mindmap.saveError ?? null,
     })
     tracer.download(report)
     const errors = report.meta.errorCount as number
@@ -81,8 +76,8 @@ async function capture() {
 </template>
 
 <style scoped>
-/* Fixed, not absolute: the chart scrolls and the mindmap overlay covers the
-   app at z-index 50, and this has to outrank both — a diagnostic you cannot
+/* Fixed, not absolute: the chart scrolls and an open note sits over
+   it at z-index 50, and this has to outrank both — a diagnostic you cannot
    reach while the thing you are diagnosing is on screen is no use. */
 .tracer-button {
   position: fixed;

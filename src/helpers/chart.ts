@@ -121,6 +121,11 @@ export async function downloadChart(): Promise<void> {
   // Remove the scale transform - otherwise, html2canvas
   // will download a degraded quality version of the chart.
   const onclone = (doc: Document) => {
+    // The picture is of the chart at its real size, whatever zoom it is being
+    // looked at with.
+    doc.documentElement.style.setProperty('--ui-zoom', '1')
+    doc.documentElement.style.setProperty('--chart-zoom', '1')
+
     const chart = doc.querySelector('#chart') as HTMLElement
     chart.style.transform = 'none'
     chart.style.maxHeight = '10000px'

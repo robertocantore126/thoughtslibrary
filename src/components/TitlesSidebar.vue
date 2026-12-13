@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useResolvedImageUrl } from '../composables/useResolvedImageUrl'
+import { useFreeformStore } from '../freeform/store'
 import { storeLocalImage } from '../helpers/assets'
-import { useMindmapStore } from '../mindmap/store'
 import { useStore } from '../store'
 
 const store = useStore()
-const mindmap = useMindmapStore()
+const freeform = useFreeformStore()
 const THOUGHT_ICON_URL = '/thought_tile.svg'
 
 const titledItems = computed(() =>
@@ -49,6 +49,25 @@ function setHasNotes(hasNotes: boolean) {
 
   store.openNotesPopup()
 }
+
+const freeformError = ref('')
+
+async function setHasFreeform(hasFreeform: boolean) {
+  freeformError.value = ''
+  if (!hasFreeform) {
+    store.removeFreeformNote()
+  }
+  else if (store.activeFreeformId) {
+    store.openFreeformNote()
+  }
+  else {
+    freeformError.value = await store.createFreeformNote() ?? ''
+  }
+}
+
+watch(() => store.selection, () => {
+  freeformError.value = ''
+})
 
 function updateTitle(event: Event) {
   store.setActiveTileTitle((event.target as HTMLInputElement).value)
@@ -130,24 +149,22 @@ function handleUndoHotkey(event: KeyboardEvent) {
   // input after the store already restored the value.
   event.preventDefault()
 
-  const isTextField = !!activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')
-  if (isTextField) {
-    store.undoTextEdit()
+  // An open freeform note owns Ctrl+Z whole, its toolbar's number field
+  // included. With nothing left to undo it stops there: the chart behind it is
+  // a different piece of work.
+  if (store.freeformVisible) {
+    if (event.shiftKey) {
+      freeform.redo()
+    }
+    else {
+      freeform.undo()
+    }
     return
   }
 
-  // While the mindmap overlay is open, Ctrl+Z belongs to the map's own
-  // history (Shift+Z redoes it). When the map's history is empty, fall
-  // through to the chart stack rather than swallowing the key — the map is a
-  // session nested in the chart, and its undos end where the chart's begin
-  // (Lane F).
-  if (store.mindmapKey) {
-    if (event.shiftKey) {
-      mindmap.redo()
-    }
-    else if (!mindmap.undo()) {
-      store.undoChartChange()
-    }
+  const isTextField = !!activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')
+  if (isTextField) {
+    store.undoTextEdit()
     return
   }
 
@@ -220,6 +237,34 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+      <div class="notes-card freeform-card">
+        <div class="has-notes-row">
+          <span class="notes-label">Has freeform note?</span>
+          <div class="segmented-control" role="group" aria-label="Has freeform note">
+            <button
+              type="button"
+              class="segmented-option"
+              :class="{ active: !!store.activeFreeformId }"
+              title="Open a board of text, shapes, pictures and arrows"
+              @click="setHasFreeform(true)"
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              class="segmented-option"
+              :class="{ active: !store.activeFreeformId }"
+              title="Take the board off this tile (Ctrl+Z brings it back)"
+              @click="setHasFreeform(false)"
+            >
+              No
+            </button>
+          </div>
+        </div>
+        <p v-if="freeformError" class="freeform-error" role="alert">
+          {{ freeformError }}
+        </p>
+      </div>
       <div class="notes-card">
         <span class="notes-label">Connections</span>
         <p v-if="activeTileLinks.length === 0" class="links-empty">
@@ -283,6 +328,8 @@ h2 {
 }
 
 .properties-header {
+  /* Clear of the Trace pill, which floats over this corner of every screen. */
+  padding-right: 64px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -367,6 +414,23 @@ h2 {
   padding: 10px;
   background: rgba(255, 127, 80, 0.06);
   margin-bottom: 12px;
+}
+
+/* The freeform note's own colour, also on its tile marker and its window. */
+.freeform-card {
+  border-color: rgba(93, 219, 143, 0.4);
+  background: rgba(93, 219, 143, 0.07);
+}
+
+.freeform-card .segmented-option.active,
+.freeform-card .segmented-option.active:hover {
+  background: #2f9c5f;
+}
+
+.freeform-error {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  color: #ff8f8f;
 }
 
 .has-notes-row {

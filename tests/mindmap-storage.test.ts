@@ -1,6 +1,7 @@
 import type { MindNode, Sheet } from '../src/mindmap/types'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { blankSheet, collectUnusedSheets, deleteSheet, listSheetIds, readSheet, readSheetResult, writeSheet } from '../src/mindmap/storage'
+import { collectUnusedSheets, deleteSheet, listSheetIds, readSheet, readSheetResult, writeSheet } from '../src/mindmap/storage'
+import { blankSheet } from './blankSheet'
 import 'fake-indexeddb/auto'
 
 /**

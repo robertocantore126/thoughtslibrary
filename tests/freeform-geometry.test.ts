@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Bezier3, bezierEnterRect, bezierExitRect, bezierPoint, bezierSlice, edgePath, type Rect, segmentExitRect } from '../src/mindmap/geometry'
+import { type Bezier3, bezierEnterRect, bezierExitRect, bezierPoint, bezierSlice, segmentExitRect } from '../src/freeform/geometry'
 
 describe('bezierPoint', () => {
   it('returns the curve endpoints at t = 0 and t = 1', () => {
@@ -81,41 +81,5 @@ describe('segmentExitRect', () => {
     const down = segmentExitRect(from, { x: 200, y: 200, w: 100, h: 40 })
     expect(down.x).toBeCloseTo(70)
     expect(down.y).toBeCloseTo(40)
-  })
-})
-
-describe('edgePath', () => {
-  const from: Rect = { x: 0, y: 0, w: 100, h: 40 }
-
-  it('returns a parseable SVG path from border to border when the child is right', () => {
-    const to: Rect = { x: 300, y: 40, w: 80, h: 30 }
-    const d = edgePath(from, to)
-    const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number)
-    expect(nums).toHaveLength(8)
-    // Start on the parent's right edge, mid-height; end on the child's left
-    // edge, mid-height.
-    expect(nums[0]).toBeCloseTo(from.x + from.w)
-    expect(nums[1]).toBeCloseTo(from.y + from.h / 2)
-    expect(nums[6]).toBeCloseTo(to.x)
-    expect(nums[7]).toBeCloseTo(to.y + to.h / 2)
-    // Control points bow toward the child, sharing the anchors' y on the
-    // start side and the child's mid-height on the end side.
-    expect(nums[2]).toBeGreaterThan(nums[0])
-    expect(nums[3]).toBeCloseTo(nums[1])
-    expect(nums[4]).toBeLessThan(nums[6])
-    expect(nums[5]).toBeCloseTo(nums[7])
-  })
-
-  it('returns a parseable SVG path from border to border when the child is left', () => {
-    const to: Rect = { x: -300, y: 40, w: 80, h: 30 }
-    const d = edgePath(from, to)
-    const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number)
-    expect(nums).toHaveLength(8)
-    expect(nums[0]).toBeCloseTo(from.x)
-    expect(nums[1]).toBeCloseTo(from.y + from.h / 2)
-    expect(nums[6]).toBeCloseTo(to.x + to.w)
-    expect(nums[7]).toBeCloseTo(to.y + to.h / 2)
-    expect(nums[2]).toBeLessThan(nums[0])
-    expect(nums[4]).toBeGreaterThan(nums[6])
   })
 })

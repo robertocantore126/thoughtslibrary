@@ -9,8 +9,9 @@ import {
   persistChartAssets,
   storeLocalImage,
 } from '../src/helpers/assets'
-import { blankSheet, readSheet, writeSheet } from '../src/mindmap/storage'
+import { readSheet, writeSheet } from '../src/mindmap/storage'
 import { BackgroundTypes, type Chart } from '../src/types'
+import { blankSheet } from './blankSheet'
 import 'fake-indexeddb/auto'
 
 // The asset store's own database names/stores, mirrored here so the grace

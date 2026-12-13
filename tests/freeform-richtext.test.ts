@@ -1,22 +1,15 @@
-import type { TextRun } from '../src/mindmap/types'
+import type { TextRun } from '../src/freeform/types'
 import domino from '@mixmark-io/domino'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
   MAX_PASTE_CHARS,
   normaliseRuns,
-  plainOffsetOf,
-  plainPointOf,
   plainToRuns,
-  runParagraphs,
-  runsFromDom,
   runsFromHtml,
   runsToPlain,
   runStyle,
-  setRunBackground,
-  setRunColor,
-  setRunFontSize,
   toggleMark,
-} from '../src/mindmap/richtext'
+} from '../src/freeform/richtext'
 
 /**
  * The suite runs in vitest's `node` environment (vite.config.ts), which has no
@@ -41,17 +34,7 @@ beforeAll(() => {
   ;(globalThis as { DOMParser?: unknown }).DOMParser = NodeDomParser
 })
 
-/**
- * The invariant that outranks everything else in this lane (§A.1, §T.10):
- * `node.title` is always the plain projection of `node.titleRuns`. Every
- * consumer outside the map — the tile indicator, the chart save file, the
- * outline copy — reads `title` alone, so a mutation that leaves the two
- * disagreeing shows correct text on the map and stale text everywhere else,
- * with nothing anywhere that fails.
- *
- * It is asserted after each mutating function rather than once, because each
- * one is an independent way to break it.
- */
+/** Formatting never changes what the text says, whichever function did it. */
 function expectInvariant(runs: TextRun[], plain: string) {
   expect(runsToPlain(runs)).toBe(plain)
 }
@@ -73,10 +56,6 @@ describe('the plain-text invariant', () => {
     expectInvariant(toggleMark(SAMPLE, 2, 9, 'italic'), plain)
     expectInvariant(toggleMark(SAMPLE, 0, plain.length, 'underline'), plain)
     expectInvariant(toggleMark(SAMPLE, 3, 4, 'strike'), plain)
-    expectInvariant(setRunColor(SAMPLE, 1, 12, '#ff0000'), plain)
-    expectInvariant(setRunColor(SAMPLE, 0, plain.length, undefined), plain)
-    expectInvariant(setRunFontSize(SAMPLE, 2, 8, 24), plain)
-    expectInvariant(setRunFontSize(SAMPLE, 0, 4, undefined), plain)
     expectInvariant(plainToRuns(plain), plain)
   })
 
@@ -98,7 +77,6 @@ describe('the plain-text invariant', () => {
     const plain = runsToPlain(SAMPLE)
     expectInvariant(toggleMark(SAMPLE, 4, 4, 'bold'), plain)
     expectInvariant(toggleMark(SAMPLE, 9, 3, 'bold'), plain)
-    expectInvariant(setRunColor([], 0, 5, '#fff'), '')
   })
 })
 
@@ -217,26 +195,6 @@ describe('toggleMark', () => {
     // would open a second paragraph in the middle of a word.
     expect(runs.filter(r => r.paraGap)).toHaveLength(1)
     expect(runs.find(r => r.paraGap)?.text.startsWith('\n')).toBe(true)
-  })
-})
-
-describe('setRunColor and setRunFontSize', () => {
-  it('sets and clears a colour over a partial range', () => {
-    const red = setRunColor(plainToRuns('abcdef'), 2, 4, '#ff0000')
-    expect(red).toEqual([{ text: 'ab' }, { text: 'cd', color: '#ff0000' }, { text: 'ef' }])
-    const cleared = setRunColor(red, 0, 6, undefined)
-    expect(cleared).toEqual([{ text: 'abcdef' }])
-  })
-
-  it('sets and clears a font size over a partial range', () => {
-    const big = setRunFontSize(plainToRuns('abcdef'), 0, 3, 24)
-    expect(big).toEqual([{ text: 'abc', fontSize: 24 }, { text: 'def' }])
-    expect(setRunFontSize(big, 0, 6, undefined)).toEqual([{ text: 'abcdef' }])
-  })
-
-  it('treats a zero size as clearing, not as a size', () => {
-    const big = setRunFontSize(plainToRuns('abc'), 0, 3, 24)
-    expect(setRunFontSize(big, 0, 3, 0)).toEqual([{ text: 'abc' }])
   })
 })
 
@@ -458,83 +416,6 @@ describe('runsFromHtml — sanitisation', () => {
 // with runsFromDom about where every newline is; a second, hand-rolled count
 // would drift by one per `<br>` and format the wrong word.
 
-describe('plainOffsetOf / plainPointOf', () => {
-  function root(html: string): Element {
-    return domino.createDocument(html, true).body
-  }
-
-  function textOf(node: Element, selector: string, index = 0): Text {
-    return node.querySelectorAll(selector)[index].firstChild as Text
-  }
-
-  it('maps a caret inside a single run exactly', () => {
-    const body = root('<div>abcdef</div>')
-    const t = textOf(body, 'div')
-    expect(plainOffsetOf(body, { node: t, offset: 0 })).toBe(0)
-    expect(plainOffsetOf(body, { node: t, offset: 3 })).toBe(3)
-    expect(plainOffsetOf(body, { node: t, offset: 6 })).toBe(6)
-    // Select-all endpoints on the root itself.
-    expect(plainOffsetOf(body, { node: body, offset: 0 })).toBe(0)
-    expect(plainOffsetOf(body, { node: body, offset: 1 })).toBe(6)
-  })
-
-  it('counts a paragraph break between two divs once', () => {
-    const body = root('<div>ab</div><div>cd</div>')
-    const divs = body.querySelectorAll('div')
-    // The walker's plain text is 'ab\ncd' — the caret at the second div's
-    // start is on the far side of the newline.
-    expect(plainOffsetOf(body, { node: divs[1], offset: 0 })).toBe(3)
-    expect(plainOffsetOf(body, { node: divs[1].firstChild as Text, offset: 1 })).toBe(4)
-    expect(plainOffsetOf(body, { node: divs[0].firstChild as Text, offset: 2 })).toBe(2)
-    // An element point between the blocks lands on the same offset.
-    expect(plainOffsetOf(body, { node: body, offset: 1 })).toBe(3)
-    expect(plainOffsetOf(body, { node: body, offset: 2 })).toBe(5)
-  })
-
-  it('counts a <br> as one newline, like the walker', () => {
-    const body = root('<div>ab<br>cd</div>')
-    const div = body.querySelector('div')!
-    const cd = div.childNodes[2] as Text
-    // plain: 'ab\ncd' — the br's newline materialises at the text after it.
-    expect(plainOffsetOf(body, { node: cd, offset: 0 })).toBe(3)
-    expect(plainOffsetOf(body, { node: cd, offset: 1 })).toBe(4)
-    expect(plainOffsetOf(body, { node: div, offset: 1 })).toBe(2)
-  })
-
-  it('collapses an empty paragraph the way the walker does', () => {
-    const body = root('<div>ab</div><div></div><div>cd</div>')
-    const divs = body.querySelectorAll('div')
-    expect(plainOffsetOf(body, { node: divs[2], offset: 0 })).toBe(3)
-    expect(plainOffsetOf(body, { node: body, offset: 2 })).toBe(3)
-    expect(plainOffsetOf(body, { node: body, offset: 3 })).toBe(5)
-  })
-
-  it('round-trips every offset through a point and back', () => {
-    const body = root('<div>ab</div><div><span>cd</span></div><div>ef<br>gh</div>')
-    const plain = 'ab\ncd\nef\ngh'
-    for (let i = 0; i <= plain.length; i++) {
-      const point = plainPointOf(body, i)
-      expect(point).not.toBeNull()
-      expect(plainOffsetOf(body, point!)).toBe(i)
-    }
-    // Past the end resolves to the end of the last text, so the caret can be
-    // restored even when the selection outlives the content.
-    const beyond = plainPointOf(body, plain.length + 5)
-    expect(plainOffsetOf(body, beyond!)).toBe(plain.length)
-  })
-
-  it('agrees with runsFromDom about the plain text length', () => {
-    const body = root('<div>ab</div><div>cd<br>ef</div>')
-    const len = runsToPlain(runsFromDom(body, true)).length
-    expect(plainOffsetOf(body, { node: body, offset: body.childNodes.length })).toBe(len)
-  })
-
-  it('returns null for a subtree with no text', () => {
-    const body = root('<div><br></div>')
-    expect(plainPointOf(body, 0)).toBeNull()
-  })
-})
-
 describe('runsFromHtml — the paste cap', () => {
   it('truncates a 100,000-character paste and does not hang', () => {
     const started = Date.now()
@@ -570,19 +451,12 @@ describe('background highlight (advanced rich text)', () => {
     expect(note?.text).toBe('note')
     expectInvariant(runs, runsToPlain(runs))
   })
-
-  it('setRunBackground highlights a range and round-trips through the editor', () => {
-    const runs = plainToRuns('one two three')
-    const highlighted = setRunBackground(runs, 4, 7, '#a7f3d0')
-    const run = highlighted.find(r => !!r.backgroundColor)
-    expect(run?.backgroundColor).toBe('#a7f3d0')
-    expect(run?.text).toBe('two')
-    // Cleared highlight merges back to the invariant.
-    const cleared = setRunBackground(highlighted, 4, 7, undefined)
-    expect(cleared.every(r => !r.backgroundColor)).toBe(true)
-    expectInvariant(cleared, runsToPlain(cleared))
-  })
 })
+
+/** The runs that start a paragraph, which is where a block's fill is kept. */
+function openingRuns(runs: TextRun[]): TextRun[] {
+  return runs.filter((run, i) => i === 0 || run.paraGap)
+}
 
 describe('r-node rich text parity', () => {
   it('reads the background SHORTHAND, not only background-color', () => {
@@ -611,7 +485,7 @@ describe('r-node rich text parity', () => {
     // No run gets a per-glyph strip from the block fill.
     expect(runs.every(r => !r.backgroundColor)).toBe(true)
     // Every paragraph carries the fill + the block's padding.
-    const paragraphs = runParagraphs(runs)
+    const paragraphs = openingRuns(runs)
     expect(paragraphs.length).toBeGreaterThan(1)
     expect(paragraphs.every(p => p.blockBackground === '#fcdcd2')).toBe(true)
     expect(paragraphs.every(p => p.blockPadding === 10)).toBe(true)
@@ -625,7 +499,7 @@ describe('r-node rich text parity', () => {
     const highlight = runs.find(r => r.backgroundColor === '#ffd166')
     expect(highlight?.text).toBe('w')
     // The block fill is still the paragraph's, not stamped onto the span.
-    expect(runParagraphs(runs).every(p => p.blockBackground === '#fcdcd2')).toBe(true)
+    expect(openingRuns(runs).every(p => p.blockBackground === '#fcdcd2')).toBe(true)
   })
 
   it('keeps a font-family on the run that declares it and lets siblings differ', () => {

@@ -4,10 +4,13 @@ import type { ChartItem, Direction } from '../../../types'
 import { BIconX } from 'bootstrap-icons-vue'
 import { v4 as uuidv4 } from 'uuid'
 import { computed } from 'vue'
+import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
+import { useFreeformStore } from '../../../freeform/store'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
+import FreeformBoard from '../Freeform/FreeformBoard.vue'
 
 const props = defineProps<{
   item: ChartItem
@@ -22,6 +25,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useStore()
+const freeform = useFreeformStore()
 const BASE_ITEM_SIZE_PX = 130
 let dragImageContainer: HTMLElement | null = null
 
@@ -101,6 +105,9 @@ const ratingColor = computed(() => {
   return '#63ecff'
 })
 
+// The board is drawn inside its tile, so that it moves and zooms with the map.
+const isFreeformHost = computed(() => store.freeformItemId === props.item.id && store.freeformVisible && freeform.status === 'ready')
+
 const isSelected = computed(() =>
   store.selection?.kind === 'layer'
   && store.selection.parentId === props.parentId
@@ -133,14 +140,7 @@ function isDirectionAvailable(direction: Direction): boolean {
     return false
   }
 
-  // The reserved mindmap spot is not a layer cell: the + button toward it is
-  // disabled, mirroring the store's guard in addLayerTile.
-  const key = `${target.x},${target.y}`
-  if (key === store.focusedMindmapSpotOffset) {
-    return false
-  }
-
-  return !store.focusedLayer?.[key]
+  return !store.focusedLayer?.[`${target.x},${target.y}`]
 }
 
 function addTile(direction: Direction) {
@@ -253,6 +253,7 @@ function handleDragStart(ev: DragEvent) {
 
     container.style.height = `${BASE_ITEM_SIZE_PX}px`
     container.style.width = `${BASE_ITEM_SIZE_PX}px`
+    container.style.zoom = 'var(--chart-zoom)'
 
     const appEl = document.querySelector('#app')
     appEl?.appendChild(container)
@@ -260,7 +261,8 @@ function handleDragStart(ev: DragEvent) {
 
     ev.dataTransfer.effectAllowed = 'move'
     ev.dataTransfer.setData('application/json', dragData)
-    ev.dataTransfer.setDragImage(container, BASE_ITEM_SIZE_PX / 2, BASE_ITEM_SIZE_PX / 2)
+    const middle = BASE_ITEM_SIZE_PX / 2 * cssZoomOf(container)
+    ev.dataTransfer.setDragImage(container, middle, middle)
   }
 }
 
@@ -385,6 +387,7 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
     @dragover="allowDrop"
     @drop="handleDrop"
   >
+    <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
     <!-- Drag and right-click belong to the cover, not the whole tile, so the
     title below stays selectable and keeps its native context menu. See the
     matching note in Item.vue. -->
@@ -408,6 +411,7 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
         </span>
       </div>
       <span v-if="props.item.notes?.trim()" class="notes-indicator" aria-hidden />
+      <span v-if="store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
       <img
         v-if="thoughtAttachmentUrl"
         :src="thoughtAttachmentUrl"
@@ -463,6 +467,10 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
   animation: layer-tile-in 0.18s ease-out both;
 }
 
+.layer-tile:has(> .ff-board) {
+  z-index: 30;
+}
+
 @keyframes layer-tile-in {
   from {
     opacity: 0;
@@ -494,6 +502,18 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
   height: 10px;
   border-radius: 2px;
   background: #ff7f50;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.freeform-indicator {
+  position: absolute;
+  right: 22px;
+  bottom: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #5ddb8f;
   pointer-events: none;
   z-index: 2;
 }

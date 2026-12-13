@@ -1,4 +1,8 @@
 /**
+ * What is left of the mindmaps, which the app no longer opens or edits: the
+ * sheets people already made. They stay stored, and stay in save files
+ * (helpers/assets.ts), so removing the feature deletes nobody's work.
+ *
  * Sheet persistence, mirroring the open/failure posture of
  * src/helpers/assets.ts (MINDMAP_NATIVE_AGENT_BRIEF Lane C).
  *
@@ -492,42 +496,30 @@ export async function listSheetIds(): Promise<string[]> {
   })
 }
 
-/** A valid single-root sheet, ready to be edited and stored. */
-export function blankSheet(title: string): Sheet {
-  const rootId = crypto.randomUUID()
-  const now = new Date().toISOString()
-  const root: MindNode = {
-    id: rootId,
-    type: 'central',
-    parentId: null,
-    childrenIds: [],
-    title,
-    position: { x: 0, y: 0, manual: false },
-    style: {},
-    collapsed: false,
-    labels: [],
-    markers: [],
-    notes: '',
-    task: null,
-    metadata: { createdAt: now, updatedAt: now },
+/**
+ * Every attachment id a node references — the four edge slots AND the cells
+ * of a gallery topic (T25).
+ *
+ * The single answer to "what does a node reference". The asset garbage
+ * collector's root set derives from it — `collectSheetAssetIds`
+ * (src/helpers/assets.ts) calls this per node — so an id missing here is an
+ * id no node claims, and the GC deletes the bytes. A slot added to `Style`
+ * must be added here, or the sweep silently deletes live images long after
+ * the edit that caused it. The gallery half is not optional politeness for
+ * exactly that reason.
+ */
+export function nodeImageIds(n: MindNode): string[] {
+  const out: string[] = []
+  for (const slot of ['image', 'imageBottom', 'imageLeft', 'imageRight'] as const) {
+    const id = n.style[slot]
+    if (id) {
+      out.push(id)
+    }
   }
-  return {
-    sheetId: crypto.randomUUID(),
-    // Stamped at birth so a sheet created today never looks, to the migration
-    // step, like one written before the field existed.
-    schemaVersion: SCHEMA_VERSION,
-    title,
-    structure: { ...DEFAULT_STRUCTURE },
-    rootNodeId: rootId,
-    nodes: { [rootId]: root },
-    relationships: [],
-    boundaries: [],
-    summaries: [],
-    callouts: [],
-    labels: [],
-    zones: [],
-    attachments: [],
-    comments: [],
-    presentation: {},
+  for (const item of n.style.gallery?.items ?? []) {
+    if (item.id) {
+      out.push(item.id)
+    }
   }
+  return out
 }

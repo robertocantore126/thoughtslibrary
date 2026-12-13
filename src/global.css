@@ -6,6 +6,27 @@
     --input-bg: #cccccc;
 
     color-scheme: dark;
+
+    /* The whole interface, drawn at the size it had at 80% browser zoom. Only
+       where all three columns fit: the stacked layout of a small screen is
+       sized for fingers and stays as it is. See useChartZoom.ts. */
+    --ui-zoom: 1;
+    --chart-zoom: 1;
+}
+
+@media screen and (min-width: 1201px) {
+    :root {
+        --ui-zoom: 0.8;
+    }
+}
+
+#app {
+    zoom: var(--ui-zoom);
+}
+
+/* While the chart is being dragged around (useChartPan.ts). */
+.chart-panning * {
+    cursor: grabbing !important;
 }
 
 .dnd-container {
@@ -20,63 +41,4 @@
     width: 100%;
     object-fit: contain;
     filter: opacity(0.9);
-}
-
-/* --------------------------------------------------------------------------
-   Mindmap topic box — SHARED between the rendered node and the hidden measure
-   layer (MINDMAP_S2_AGENT_BRIEF M1.2).
-
-   Two stylesheets for the same box is two answers to "how wide is this
-topic", and the one layout uses will be the wrong one — so every box-affecting
-rule lives here, unscoped, and BOTH MindmapNode.vue (the rendered topic) and
-the canvas's `.mindmap-measure` layer (which measures a title it never paints)
-style their `.mindmap-node` from this one class. Never copy these rules into a
-scoped stylesheet; a second answer breaks measurement and repros as the
-pan-shifts-layout bug.
-
-   Box-affecting values stay in lockstep with Lane B's sizing constants
-(MIN_TOPIC_W 84, MAX_TOPIC_W 280, TEXT_INSET 6, LINE_HEIGHT_FACTOR 1.25) —
-growing one without the other makes layout disagree with the browser by one
-hard-coded number and layout will be the wrong one. (The schema's
-DEFAULT_STYLE.padding is the inspector-facing default, not this render inset.)
-   ----------------------------------------------------------------------- */
-.mindmap-node {
-    position: absolute;
-    box-sizing: border-box;
-    background: rgba(255, 255, 255, 0.92);
-    border: 1px solid rgba(0, 0, 0, 0.25);
-    border-radius: 10px;
-    color: inherit;
-    font-size: 14px;
-    font-weight: 400;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-    user-select: none;
-    cursor: default;
-    min-width: 84px;
-    max-width: 280px;
-    padding: 6px;
-    line-height: 1.25;
-}
-
-.mindmap-node-title {
-    display: block;
-}
-
-/* The TOP image slot (S3 C.1/C.2b). Box-affecting, so it lives here beside the
-   other shared rules: both MindmapNode.vue and the measure layer render this
-   class with an explicit width/height from topicImageBoxStyle. max-width:none
-   overrides any document-wide img cap that would fight the explicit box and
-   make measurement disagree with paint. */
-.mindmap-node-image {
-    max-width: none;
-    border-radius: 6px;
-    /* The image is selectable: a click on it selects the image ref (Delete
-       then removes the picture, not the topic). pointer-events:auto lets the
-       click and the right-click reach the img instead of passing through to
-       the node — a pointerdown on it still starts the topic drag, because the
-       drag delegation resolves `[data-node-id]` from the nearest ancestor. */
-    pointer-events: auto;
 }

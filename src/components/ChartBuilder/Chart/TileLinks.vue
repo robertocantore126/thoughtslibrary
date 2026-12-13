@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TileLink } from '../../../types'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useStore } from '../../../store'
 
 const props = defineProps<{
@@ -76,7 +77,14 @@ function updateGeometry() {
     return
   }
 
-  const rootRect = root.getBoundingClientRect()
+  // The browser measures in screen pixels; the lines are drawn in the root's.
+  const scale = cssZoomOf(root)
+  const measure = (el: Element) => {
+    const { left, top, width, height } = el.getBoundingClientRect()
+    return new DOMRect(left / scale, top / scale, width / scale, height / scale)
+  }
+
+  const rootRect = measure(root)
   size.value = { width: rootRect.width, height: rootRect.height }
 
   // One measurement per tile that an arrow actually touches, not per tile in
@@ -93,7 +101,7 @@ function updateGeometry() {
       return null
     }
 
-    const rect = el.getBoundingClientRect()
+    const rect = measure(el)
     rects.set(id, rect)
     return rect
   }

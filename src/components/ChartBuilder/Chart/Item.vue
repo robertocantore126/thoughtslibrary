@@ -4,15 +4,18 @@ import type { ChartItem } from '../../../types'
 import { BIconX } from 'bootstrap-icons-vue'
 import { v4 as uuidv4 } from 'uuid'
 import { computed } from 'vue'
+import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
+import { useFreeformStore } from '../../../freeform/store'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
-import MindmapOverlay from './MindmapOverlay.vue'
+import FreeformBoard from '../Freeform/FreeformBoard.vue'
 
 const props = defineProps(['item', 'index', 'title', 'number'])
 
 const store = useStore()
+const freeform = useFreeformStore()
 const BASE_ITEM_SIZE_PX = 130
 let dragImageContainer: HTMLElement | null = null
 
@@ -42,10 +45,10 @@ const tileKey = computed(() => `${tileCoordinates.value.x},${tileCoordinates.val
 const isActiveTile = computed(() => store.activeTileKey === tileKey.value)
 const isFocusedTile = computed(() => !!props.item && store.focusedTileId === props.item.id)
 const isDimmed = computed(() => !!store.focusedTileId && !isFocusedTile.value)
-// The one tile whose mindmap is open hosts the overlay; the chart store's
-// mindmapKey is the Selection, so only the matching Item mounts it.
-const isMindmapHost = computed(() => !!props.item && store.mindmapKey?.kind === 'tile' && store.mindmapKey.key === tileKey.value)
-const hasMindmap = computed(() => !!props.item && !!store.chart.mindmaps?.[props.item.id])
+// The board is drawn inside its tile, so that it moves and zooms with the map.
+// In the layer view the tile's copy there takes over (LayerTile).
+const isFreeformHost = computed(() => !!props.item && store.freeformItemId === props.item.id
+  && !store.focusedTileId && store.freeformVisible && freeform.status === 'ready')
 const rawThoughtAttachmentUrl = computed(() => {
   const isThoughtLike = props.item?.itemType === 'thought' || props.item?.coverURL === '/thought_tile.svg'
   if (!isThoughtLike) {
@@ -126,6 +129,7 @@ function handleDragStart(ev: DragEvent) {
   // The notes popup is anchored to its tile, so it would hang over a stale
   // position for the whole drag. Close it as soon as the drag begins.
   store.closeNotesPopup()
+  store.closeFreeformNote()
 
   // Shift turns the drag into a link gesture: same grab, different meaning, so
   // the move payload is never written and the tile cannot be relocated by it.
@@ -150,6 +154,7 @@ function handleDragStart(ev: DragEvent) {
     const scaledSize = BASE_ITEM_SIZE_PX
     container.style.height = `${scaledSize}px`
     container.style.width = `${scaledSize}px`
+    container.style.zoom = 'var(--chart-zoom)'
 
     const appEl = document.querySelector('#app')
     appEl?.appendChild(container)
@@ -157,7 +162,8 @@ function handleDragStart(ev: DragEvent) {
 
     ev.dataTransfer.effectAllowed = 'move'
     ev.dataTransfer.setData('application/json', dragData)
-    ev.dataTransfer.setDragImage(container, scaledSize / 2, scaledSize / 2)
+    const middle = scaledSize / 2 * cssZoomOf(container)
+    ev.dataTransfer.setDragImage(container, middle, middle)
   }
 }
 
@@ -269,6 +275,7 @@ function deleteItem() {
     @dragover="allowDrop"
     @drop="handleDrop"
   >
+    <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
     <!-- The cover is the drag handle and the right-click target rather than the
     whole tile, so the title below stays selectable and keeps the browser's own
     context menu for copying. Text inside a draggable element can't be selected -
@@ -295,7 +302,7 @@ function deleteItem() {
       </div>
       <span v-if="props.item && store.tileHasLayer(props.item.id)" class="layer-indicator" aria-hidden />
       <span v-else-if="props.item?.notes?.trim()" class="notes-indicator" aria-hidden />
-      <span v-if="hasMindmap" class="mindmap-indicator" aria-hidden />
+      <span v-if="props.item && store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
       <img
         v-if="thoughtAttachmentUrl"
         :src="thoughtAttachmentUrl"
@@ -323,7 +330,6 @@ function deleteItem() {
     <p v-if="props.item && store.chart.showTitles" class="item-title" :style="titleStyle">
       {{ store.chart.showNumbers && props.number ? `${props.number}. ` : '' }}{{ props.title }}
     </p>
-    <MindmapOverlay v-if="isMindmapHost" />
   </div>
 </template>
 
@@ -347,6 +353,11 @@ function deleteItem() {
 
 .item.focused {
   z-index: 2;
+}
+
+/* Over its neighbours and the arrows (5), under the layer view (40). */
+.item:has(> .ff-board) {
+  z-index: 30;
 }
 
 .cover-frame {
@@ -386,15 +397,15 @@ function deleteItem() {
   z-index: 2;
 }
 
-.mindmap-indicator {
-  /* Above the notes/layer dots so a tile can carry a map and notes at once. */
+.freeform-indicator {
+  /* Beside the notes or layer mark: a tile can carry both. */
   position: absolute;
-  right: 6px;
-  bottom: 22px;
+  right: 22px;
+  bottom: 6px;
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: #63ecff;
+  background: #5ddb8f;
   pointer-events: none;
   z-index: 2;
 }

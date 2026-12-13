@@ -1,7 +1,7 @@
 import type { Sheet, Style } from '../mindmap/types'
 import type { Chart, ChartCoordinates, ChartItem, RelatedLayer, StoredChart } from '../types'
-import { nodeImageIds } from '../mindmap/ops'
-import { readSheet, writeSheet } from '../mindmap/storage'
+import { inlineChartFreeform, restoreChartFreeform } from '../freeform/portable'
+import { nodeImageIds, readSheet, writeSheet } from '../mindmap/storage'
 import { INLINE_ASSET_BUDGET, optimizeImageBlob, readBlobAsDataUrl, STORED_ASSET_BUDGET } from './files'
 
 const DB_NAME = 'thoughtslibrary-assets'
@@ -373,7 +373,7 @@ export function collectChartAssetIds(chart: Chart | undefined, into: Set<string>
 // topic stores an image, that blob is invisible to collectChartAssetIds, and
 // an invisible reference is deleted ten minutes later.
 //
-// The per-node enumeration is DELEGATED to nodeImageIds (src/mindmap/ops.ts),
+// The per-node enumeration is DELEGATED to nodeImageIds (src/mindmap/storage.ts),
 // the single implementation of "what does a node reference". It walks all
 // four image slots and the gallery cells; keeping a second enumeration here
 // would let the two drift and the sweep delete live images. Slot values are
@@ -533,9 +533,7 @@ export async function persistChartAssets(chart: Chart): Promise<Chart> {
 
   // Restore any file-carried mindmaps first (a no-op for every live chart —
   // see the gate in restoreChartMindmaps), then move the grid images.
-  const chartAfterRestore = await restoreChartMindmaps(chart)
-
-  const target = chartAfterRestore
+  const target = await restoreChartFreeform(await restoreChartMindmaps(chart))
 
   const [items, coordinates, relatedLayers] = await Promise.all([
     cloneItems(target.items, persistChartItemAssets),
@@ -573,7 +571,7 @@ export async function inlineChartAssets(chart: Chart): Promise<Chart> {
 export async function inlineStoredChartAssets(chart: StoredChart): Promise<StoredChart> {
   return {
     ...chart,
-    data: await inlineChartMindmaps(await inlineChartAssets(chart.data)),
+    data: await inlineChartFreeform(await inlineChartMindmaps(await inlineChartAssets(chart.data))),
   }
 }
 

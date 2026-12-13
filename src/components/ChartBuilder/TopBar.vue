@@ -4,6 +4,7 @@ import type { Ref } from 'vue'
 import type { StoredChart } from '../../types'
 import { BIconArrowRepeat, BIconFileEarmarkArrowDown } from 'bootstrap-icons-vue'
 import { onUnmounted, ref, watch } from 'vue'
+import { useChartZoom } from '../../composables/useChartZoom'
 import { downloadChart, initializeFirstRun } from '../../helpers/chart'
 import { appendChart, destroyChart, getActiveChartUuid, getNewestChartUuid, getStoredCharts, setActiveChart } from '../../helpers/localStorage'
 import { multipleWindowsOpen, persistError } from '../../helpers/persistStatus'
@@ -11,6 +12,7 @@ import { createEmptyChart, useStore } from '../../store'
 import Switcher from './Switcher.vue'
 
 const store = useStore()
+const { zoom, zoomIn, zoomOut, resetZoom } = useChartZoom()
 
 // Keep track of loading so the user knows why it's taking a while.
 // Also, we can prevent the user from spamming the button to generate multiple requests.
@@ -128,6 +130,17 @@ function deleteChart() {
         2nd window open
       </span>
     </div>
+    <div class="zoom-control" role="group" aria-label="Chart zoom">
+      <button type="button" title="Zoom out (Ctrl+wheel)" aria-label="Zoom out" @click="zoomOut">
+        −
+      </button>
+      <button type="button" class="zoom-value" title="Back to 100% (Ctrl+0)" @click="resetZoom">
+        {{ Math.round(zoom * 100) }}%
+      </button>
+      <button type="button" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in" @click="zoomIn">
+        +
+      </button>
+    </div>
     <button
       v-if="!loading"
       class="download-button"
@@ -162,6 +175,34 @@ function deleteChart() {
   color: white;
   z-index: 2;
   position: sticky;
+}
+
+.zoom-control {
+  display: flex;
+  margin-left: auto;
+  border: 1px solid #444444;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.zoom-control button {
+  min-width: 28px;
+  height: 28px;
+  border: none;
+  background: #1b1b1b;
+  color: #cccccc;
+  font-size: 0.85rem;
+}
+
+.zoom-control button:hover {
+  cursor: pointer;
+  background: #333333;
+  color: #ffffff;
+}
+
+.zoom-control .zoom-value {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
 }
 
 .download-button {

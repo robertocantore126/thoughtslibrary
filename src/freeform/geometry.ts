@@ -144,25 +144,3 @@ export function segmentExitRect(
 export function bezierExitRect(b: Bezier3, x: number, y: number, w: number, h: number): number {
   return rectCrossing(b, x, y, w, h, true)
 }
-
-/**
- * SVG `d` for the edge between two laid-out nodes — the parent-child branch
- * curve, identical to r-node's renderer (render/renderer.ts), PDF export and
- * SVG export: it starts and ends exactly on the two box borders, not at their
- * centres, so the line never runs under a node.
- *
- * Which side the child sits on decides the anchor points: the curve leaves
- * the parent's left or right edge toward the child's nearer edge, and the
- * control points bow it toward the child at 45% of the horizontal run.
- */
-export function edgePath(from: Rect, to: Rect): string {
-  const childLeft = to.x + to.w / 2 < from.x + from.w / 2
-  const sx = childLeft ? from.x : from.x + from.w
-  const sy = from.y + from.h / 2
-  const ex = childLeft ? to.x + to.w : to.x
-  const ey = to.y + to.h / 2
-  const dx = Math.abs(ex - sx)
-  const cp1x = sx + (childLeft ? -dx * 0.45 : dx * 0.45)
-  const cp2x = ex + (childLeft ? dx * 0.45 : -dx * 0.45)
-  return `M ${sx},${sy} C ${cp1x},${sy} ${cp2x},${ey} ${ex},${ey}`
-}

@@ -1,3 +1,4 @@
+import type { PortableFreeform } from './freeform/portable'
 import type { Sheet } from './mindmap/types'
 
 export interface ChartItem {
@@ -73,6 +74,11 @@ export interface Chart {
   // carried sheet references, keyed by its local-asset id and shared across
   // sheets so a picture used by two maps travels once.
   mindmapAssets?: Record<string, string>
+  // Freeform notes: ChartItem.id → board id, for grid and layer tiles alike.
+  // Like `mindmaps`, an id and not the board, which is in IndexedDB.
+  freeformNotes?: Record<string, string>
+  // Present ONLY in a file: the boards `freeformNotes` names, with pictures.
+  freeformData?: PortableFreeform
   links?: TileLink[] // arrows between tiles, by ChartItem.id
   items: Array<ChartItem | null>
   size: ChartSize

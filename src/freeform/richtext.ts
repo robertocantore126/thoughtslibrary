@@ -1,20 +1,12 @@
 import type { TextRun } from './types'
 
 /**
- * Rich text for topic titles (MINDMAP_S4_AGENT_BRIEF Lane A).
+ * Rich text for the items of a freeform note.
  *
- * A title is a FLAT sequence of runs. There is no tree, no block model and no
+ * A text is a FLAT sequence of runs. There is no tree, no block model and no
  * second document: block structure rides on the runs themselves (`paraGap`
  * opens a paragraph, `listIndent` starts a bullet, `fontSize` carries a
- * heading), exactly as types.ts describes them. That flatness is what lets
- * `MindNode.title` stay a plain string that every other consumer in the
- * product — the tile indicator, the chart save file, the outline copy, the
- * tests — can keep reading:
- *
- *     node.title === runsToPlain(node.titleRuns ?? [])
- *
- * That invariant outranks everything here (§T.10). Break it and nothing
- * crashes; the map simply shows one thing and the rest of the app another.
+ * heading), exactly as types.ts describes them.
  *
  * Everything in this file is pure. The only DOM contact is `DOMParser` inside
  * `runsFromHtml`, and even there the parsed tree is READ, never adopted into
@@ -389,63 +381,6 @@ export function toggleMark(
   return mapRange(runs, start, end, run => ({ ...run, [mark]: !remove }))
 }
 
-/** Set (or with `undefined`, clear) the colour over a plain-text range. */
-export function setRunColor(
-  runs: TextRun[],
-  start: number,
-  end: number,
-  color: string | undefined,
-): TextRun[] {
-  return mapRange(runs, start, end, (run) => {
-    const next = { ...run }
-    if (color) {
-      next.color = color
-    }
-    else {
-      delete next.color
-    }
-    return next
-  })
-}
-
-/** Set (or with `undefined`, clear) the highlight over a plain-text range. */
-export function setRunBackground(
-  runs: TextRun[],
-  start: number,
-  end: number,
-  color: string | undefined,
-): TextRun[] {
-  return mapRange(runs, start, end, (run) => {
-    const next = { ...run }
-    if (color) {
-      next.backgroundColor = color
-    }
-    else {
-      delete next.backgroundColor
-    }
-    return next
-  })
-}
-
-/** Set (or with `undefined`, clear) the per-run font size over a range. */
-export function setRunFontSize(
-  runs: TextRun[],
-  start: number,
-  end: number,
-  size: number | undefined,
-): TextRun[] {
-  return mapRange(runs, start, end, (run) => {
-    const next = { ...run }
-    if (size && size > 0) {
-      next.fontSize = size
-    }
-    else {
-      delete next.fontSize
-    }
-    return next
-  })
-}
-
 // ---------------------------------------------------------------------------
 // HTML in
 // ---------------------------------------------------------------------------
@@ -596,6 +531,8 @@ type PendingBreak = 'soft' | 'block' | null
 interface WalkState {
   runs: TextRun[]
   chars: number
+  /** Characters kept before the rest is dropped. */
+  limit: number
   truncated: boolean
   pendingBreak: PendingBreak
   /** No text has been emitted yet, so a pending break would open on nothing. */
@@ -623,7 +560,7 @@ function pushText(state: WalkState, text: string, marks: Marks) {
   let body = breaking ? `\n${text}` : text
 
   // The cap counts the boundary newline too, so the result never exceeds it.
-  const room = MAX_PASTE_CHARS - state.chars
+  const room = state.limit - state.chars
   if (body.length > room) {
     body = body.slice(0, Math.max(0, room))
     state.truncated = true
@@ -795,10 +732,11 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
  * `white-space: pre-wrap`: the newlines the user typed are content, and
  * collapsing them would flatten a multi-line title on every commit.
  */
-export function runsFromDom(root: DomLike, preserveWhitespace = false): TextRun[] {
+export function runsFromDom(root: DomLike, preserveWhitespace = false, limit = MAX_PASTE_CHARS): TextRun[] {
   const state: WalkState = {
     runs: [],
     chars: 0,
+    limit,
     truncated: false,
     pendingBreak: null,
     started: false,
@@ -806,228 +744,6 @@ export function runsFromDom(root: DomLike, preserveWhitespace = false): TextRun[
   }
   walk(root, {}, state, 0)
   return normaliseRuns(state.runs)
-}
-
-// ---------------------------------------------------------------------------
-// DOM points <-> plain-text offsets
-// ---------------------------------------------------------------------------
-// The editor's range functions (toggleMark, setRunColor, …) take offsets into
-// `runsToPlain(runs)` — the only coordinate system a DOM `Selection` can be
-// reduced to. Mapping a DOM point to that string is done here, with the SAME
-// traversal `walk` uses, so the two can never disagree about where a boundary
-// newline is. A second reader would be a second answer to "how long is this
-// title", which is the exact bug class this module exists to prevent.
-//
-// The editor walks with `preserveWhitespace` on, so the rules below mirror the
-// preserve branch of `walk`/`pushText` only. The paste path never asks for an
-// offset.
-
-/** The position of a DOM point in a document subtree, counting like the walk. */
-interface PlainCursor {
-  chars: number
-  started: boolean
-  pending: PendingBreak | null
-}
-
-/**
- * The plain-text length a node contributes, mirroring the preserve branch of
- * `walk` + `pushText` exactly, and mutating `st` the way that branch does.
- *
- * The two skip rules are load-bearing: `pushText` drops an empty string and a
- * lone `\n` that would be the whole body, and in both cases the pending break
- * SURVIVES — which is how consecutive boundaries collapse into one newline.
- */
-function walkLength(node: DomLike, st: PlainCursor): number {
-  if (node.nodeType === TEXT_NODE) {
-    const raw = node.nodeValue ?? ''
-    if (!raw || (raw === '\n' && !(st.pending && st.started))) {
-      return 0
-    }
-    const breakLen = st.pending && st.started ? 1 : 0
-    st.pending = null
-    st.started = true
-    return breakLen + raw.length
-  }
-  if (node.nodeType !== ELEMENT_NODE) {
-    return 0
-  }
-  const tag = String(node.tagName ?? '').toUpperCase()
-  if (SKIPPED_TAGS.has(tag)) {
-    return 0
-  }
-  if (tag === 'BR') {
-    st.pending = st.pending ?? 'soft'
-    return 0
-  }
-  const isBlock = BLOCK_TAGS.has(tag)
-  // Same enter/exit ordering as walk(): the enter check sees the pre-children
-  // `started`, the exit check runs unconditionally like walk's trailing one.
-  if (isBlock && st.started) {
-    st.pending = 'block'
-  }
-  if (st.started && node.getAttribute && node.getAttribute('data-para') != null) {
-    st.pending = 'block'
-  }
-  let total = 0
-  for (const child of Array.from(node.childNodes ?? [])) {
-    total += walkLength(child, st)
-  }
-  if (isBlock) {
-    st.pending = 'block'
-  }
-  return total
-}
-
-/**
- * The plain-text offset of a DOM point inside `root`.
- *
- * For a point on a text node this is exact. For a point on an element (a
- * caret between blocks, a select-all endpoint) the offset is the position
- * just before the element's content, plus whatever of the element's children
- * precede the point — measured on a state copy so the pending break cannot be
- * consumed twice.
- */
-export function plainOffsetOf(root: DomLike, point: { node: DomLike, offset: number }): number {
-  const st: PlainCursor = { chars: 0, started: false, pending: null }
-
-  const visit = (node: DomLike): number | null => {
-    if (node.nodeType === TEXT_NODE) {
-      const raw = node.nodeValue ?? ''
-      if (!raw || (raw === '\n' && !(st.pending && st.started))) {
-        return null
-      }
-      if (point.node === node) {
-        const breakLen = st.pending && st.started ? 1 : 0
-        return st.chars + breakLen + Math.max(0, Math.min(point.offset, raw.length))
-      }
-      st.chars += walkLength(node, st)
-      return null
-    }
-    if (node.nodeType !== ELEMENT_NODE) {
-      return null
-    }
-    const tag = String(node.tagName ?? '').toUpperCase()
-    if (SKIPPED_TAGS.has(tag)) {
-      return null
-    }
-    if (tag === 'BR') {
-      st.pending = st.pending ?? 'soft'
-      return null
-    }
-    const isBlock = BLOCK_TAGS.has(tag)
-    if (isBlock && st.started) {
-      st.pending = 'block'
-    }
-    if (st.started && node.getAttribute && node.getAttribute('data-para') != null) {
-      st.pending = 'block'
-    }
-
-    if (point.node === node) {
-      const children = Array.from(node.childNodes ?? [])
-      if (point.offset <= 0) {
-        // Before the first child: the pending break, if any, materialises at
-        // that child's text — which is exactly the position we are asked for.
-        return st.chars + (st.pending && st.started ? 1 : 0)
-      }
-      const copy: PlainCursor = { chars: st.chars, started: st.started, pending: st.pending }
-      let contributed = 0
-      for (let i = 0; i < Math.min(point.offset, children.length); i++) {
-        contributed += walkLength(children[i], copy)
-      }
-      let at = st.chars + contributed
-      // A break left over by the measured children (a block exit between the
-      // cut and the next sibling) materialises at the sibling's text, so the
-      // point is on its far side.
-      if (copy.pending && copy.started && point.offset < children.length) {
-        at += 1
-      }
-      return at
-    }
-
-    for (const child of Array.from(node.childNodes ?? [])) {
-      const hit = visit(child)
-      if (hit !== null) {
-        return hit
-      }
-    }
-    if (isBlock) {
-      st.pending = 'block'
-    }
-    return null
-  }
-
-  return visit(root) ?? st.chars
-}
-
-/**
- * The DOM point at a plain-text offset — the inverse of `plainOffsetOf`.
- *
- * Always a point on a text node (never an element boundary), so a caller can
- * hand it straight to a `Range`. An offset that lands on a paragraph break
- * resolves to the start of the following text — the caret on either side of
- * the invisible newline is the same place. An offset past the end resolves to
- * the end of the last text node. `null` only for an offset in a subtree with
- * no text at all.
- */
-export function plainPointOf(root: DomLike, target: number): { node: DomLike, offset: number } | null {
-  const st: PlainCursor = { chars: 0, started: false, pending: null }
-  let lastText: DomLike | null = null
-  let lastLen = 0
-
-  const find = (node: DomLike): { node: DomLike, offset: number } | null => {
-    if (node.nodeType === TEXT_NODE) {
-      const raw = node.nodeValue ?? ''
-      if (!raw || (raw === '\n' && !(st.pending && st.started))) {
-        return null
-      }
-      const breakLen = st.pending && st.started ? 1 : 0
-      if (target <= st.chars + breakLen) {
-        return { node, offset: 0 }
-      }
-      const start = st.chars + breakLen
-      const end = start + raw.length
-      st.chars = end
-      st.pending = null
-      st.started = true
-      lastText = node
-      lastLen = raw.length
-      if (target <= end) {
-        return { node, offset: target - start }
-      }
-      return null
-    }
-    if (node.nodeType !== ELEMENT_NODE) {
-      return null
-    }
-    const tag = String(node.tagName ?? '').toUpperCase()
-    if (SKIPPED_TAGS.has(tag)) {
-      return null
-    }
-    if (tag === 'BR') {
-      st.pending = st.pending ?? 'soft'
-      return null
-    }
-    const isBlock = BLOCK_TAGS.has(tag)
-    if (isBlock && st.started) {
-      st.pending = 'block'
-    }
-    if (st.started && node.getAttribute && node.getAttribute('data-para') != null) {
-      st.pending = 'block'
-    }
-    for (const child of Array.from(node.childNodes ?? [])) {
-      const hit = find(child)
-      if (hit !== null) {
-        return hit
-      }
-    }
-    if (isBlock) {
-      st.pending = 'block'
-    }
-    return null
-  }
-
-  const hit = find(root)
-  return hit ?? (lastText ? { node: lastText, offset: lastLen } : null)
 }
 
 /**
@@ -1046,7 +762,7 @@ export function plainPointOf(root: DomLike, target: number): { node: DomLike, of
  * Returns `[]` when the payload has no text, so a caller can fall back to the
  * `text/plain` flavour.
  */
-export function runsFromHtml(html: string): TextRun[] {
+export function runsFromHtml(html: string, limit = MAX_PASTE_CHARS): TextRun[] {
   if (!html) {
     return []
   }
@@ -1055,90 +771,17 @@ export function runsFromHtml(html: string): TextRun[] {
     // No parser (a non-DOM host): the payload's text is better than nothing,
     // and stripping tags with a regex here would be the blocklist this
     // function exists to avoid, so the whole string is treated as plain.
-    return normaliseRuns(plainToRuns(html.slice(0, MAX_PASTE_CHARS)))
+    return normaliseRuns(plainToRuns(html.slice(0, limit)))
   }
 
   const doc = new Parser().parseFromString(html, 'text/html')
   const root = (doc?.body ?? doc?.documentElement) as DomLike | undefined
-  return root ? runsFromDom(root) : []
+  return root ? runsFromDom(root, false, limit) : []
 }
 
 // ---------------------------------------------------------------------------
 // Runs out — shared by the two renderers
 // ---------------------------------------------------------------------------
-
-/**
- * Horizontal indent (px) for a bullet at `depth`, matching r-node: each level
- * shifts `0.42 × fontSize`. `fontSize` is the paragraph's effective size.
- * One number shared by the live topic, the measure layer and the SVG export
- * so a wrapped bullet never disagrees between them (§T.4).
- */
-export function listIndentPx(depth: number, fontSize: number): number {
-  return Math.max(0, depth) * 0.42 * fontSize
-}
-
-/**
- * The vertical space (px) to leave above a paragraph that opens a block gap,
- * matching r-node's `gapPx = fontSize × lineHeight × 0.6`. Proportional so
- * the breathing room scales with the size of the text.
- */
-export function paraGapPx(fontSize: number): number {
-  return fontSize * 1.25 * 0.6
-}
-
-/** One rendered line of a title: its runs, plus the block facts they carry. */
-export interface RunParagraph {
-  runs: TextRun[]
-  /** Opens a new paragraph, so it takes the extra leading gap. */
-  paraGap: boolean
-  /** >0 → a bullet at this depth, with a hanging indent. */
-  listIndent: number
-  /** A background filling the whole paragraph box, with its breathing room. */
-  blockBackground?: string
-  blockPadding?: number
-}
-
-/**
- * Group a flat run list into the lines it draws as.
- *
- * Two things render runs: `MindmapTopicContent` (Vue, for the topic and the
- * measure layer) and the inline editor (imperative DOM, because a
- * contenteditable and Vue's reactivity cannot both own the same subtree).
- * They must agree, so the rule for where a line starts lives here once
- * instead of twice.
- *
- * A run's leading `\n` is the plain-text ENCODING of the break — it is what
- * keeps `node.title` readable outside the map. Once the break has become a
- * separate paragraph it must not also be drawn, or every paragraph renders
- * with a blank line above it, so it is stripped from the rendered text.
- * Newlines inside a run are soft breaks and stay.
- */
-export function runParagraphs(runs: TextRun[]): RunParagraph[] {
-  const out: RunParagraph[] = []
-  for (const run of runs) {
-    const indent = run.listIndent ?? 0
-    const previous = out[out.length - 1]
-    const starts = !previous || run.paraGap || indent !== previous.listIndent
-    const text = run.paraGap && run.text.startsWith('\n') ? run.text.slice(1) : run.text
-
-    if (starts) {
-      // Lift the block fill/padding off the opening run and onto the rendered
-      // paragraph, and drop them from every run (only meaningful once).
-      const { blockBackground, blockPadding, ...fit } = { ...run, text }
-      out.push({
-        runs: [fit as TextRun],
-        paraGap: !!run.paraGap,
-        listIndent: indent,
-        blockBackground,
-        blockPadding: blockBackground !== undefined ? blockPadding : undefined,
-      })
-    }
-    else {
-      previous.runs.push({ ...run, text })
-    }
-  }
-  return out
-}
 
 /**
  * A run's marks as inline CSS, for whichever renderer is drawing it.
