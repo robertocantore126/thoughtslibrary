@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Chart } from '../types'
 import { onMounted, ref } from 'vue'
+import { collectUnusedFreeform } from '../freeform/storage'
 import { collectChartAssetIds, collectSheetAssetIds, collectUnusedAssets, persistChartAssets } from '../helpers/assets'
 import { initializeFirstRun } from '../helpers/chart'
 import { adoptChartCovers, collectAdoptableAssets } from '../helpers/coverAdoption'
@@ -166,6 +167,13 @@ async function loadStoredCharts() {
       console.warn('Another window is open; skipping the unused-image sweep.')
     }
     else {
+      // First and on its own: the image sweep below gives up when a mindmap
+      // cannot be read, which says nothing about freeform notes.
+      if (normalizedEntries.every(([, chart]) => chart?.data)) {
+        await collectUnusedFreeform(new Set(normalizedEntries.flatMap(([, chart]) => Object.values(chart.data.freeformNotes ?? {}))))
+          .catch(error => console.error('Could not reclaim unused freeform notes:', error))
+      }
+
       const referenced = new Set<string>()
       // The sheets some chart still points at. Doubles as the root set for the
       // sheet sweep below, so the two cannot disagree about what is live.

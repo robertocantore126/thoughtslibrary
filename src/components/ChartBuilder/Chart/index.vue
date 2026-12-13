@@ -108,6 +108,7 @@ const visualRows = computed<VisualRow[]>(() => {
 }
 
 #chart {
+  zoom: var(--chart-zoom);
   display: inline-block;
   position: relative;
 }

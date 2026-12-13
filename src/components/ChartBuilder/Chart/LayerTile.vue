@@ -4,6 +4,7 @@ import type { ChartItem, Direction } from '../../../types'
 import { BIconX } from 'bootstrap-icons-vue'
 import { v4 as uuidv4 } from 'uuid'
 import { computed } from 'vue'
+import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
@@ -253,6 +254,7 @@ function handleDragStart(ev: DragEvent) {
 
     container.style.height = `${BASE_ITEM_SIZE_PX}px`
     container.style.width = `${BASE_ITEM_SIZE_PX}px`
+    container.style.zoom = 'var(--chart-zoom)'
 
     const appEl = document.querySelector('#app')
     appEl?.appendChild(container)
@@ -260,7 +262,8 @@ function handleDragStart(ev: DragEvent) {
 
     ev.dataTransfer.effectAllowed = 'move'
     ev.dataTransfer.setData('application/json', dragData)
-    ev.dataTransfer.setDragImage(container, BASE_ITEM_SIZE_PX / 2, BASE_ITEM_SIZE_PX / 2)
+    const middle = BASE_ITEM_SIZE_PX / 2 * cssZoomOf(container)
+    ev.dataTransfer.setDragImage(container, middle, middle)
   }
 }
 
@@ -408,6 +411,7 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
         </span>
       </div>
       <span v-if="props.item.notes?.trim()" class="notes-indicator" aria-hidden />
+      <span v-if="store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
       <img
         v-if="thoughtAttachmentUrl"
         :src="thoughtAttachmentUrl"
@@ -494,6 +498,18 @@ async function tryHandleExternalImageDrop(ev: DragEvent): Promise<boolean> {
   height: 10px;
   border-radius: 2px;
   background: #ff7f50;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.freeform-indicator {
+  position: absolute;
+  right: 22px;
+  bottom: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #5ddb8f;
   pointer-events: none;
   z-index: 2;
 }

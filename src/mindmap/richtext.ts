@@ -596,6 +596,8 @@ type PendingBreak = 'soft' | 'block' | null
 interface WalkState {
   runs: TextRun[]
   chars: number
+  /** Characters kept before the rest is dropped. */
+  limit: number
   truncated: boolean
   pendingBreak: PendingBreak
   /** No text has been emitted yet, so a pending break would open on nothing. */
@@ -623,7 +625,7 @@ function pushText(state: WalkState, text: string, marks: Marks) {
   let body = breaking ? `\n${text}` : text
 
   // The cap counts the boundary newline too, so the result never exceeds it.
-  const room = MAX_PASTE_CHARS - state.chars
+  const room = state.limit - state.chars
   if (body.length > room) {
     body = body.slice(0, Math.max(0, room))
     state.truncated = true
@@ -795,10 +797,11 @@ function walk(node: DomLike, marks: Marks, state: WalkState, listDepth: number) 
  * `white-space: pre-wrap`: the newlines the user typed are content, and
  * collapsing them would flatten a multi-line title on every commit.
  */
-export function runsFromDom(root: DomLike, preserveWhitespace = false): TextRun[] {
+export function runsFromDom(root: DomLike, preserveWhitespace = false, limit = MAX_PASTE_CHARS): TextRun[] {
   const state: WalkState = {
     runs: [],
     chars: 0,
+    limit,
     truncated: false,
     pendingBreak: null,
     started: false,
@@ -1046,7 +1049,7 @@ export function plainPointOf(root: DomLike, target: number): { node: DomLike, of
  * Returns `[]` when the payload has no text, so a caller can fall back to the
  * `text/plain` flavour.
  */
-export function runsFromHtml(html: string): TextRun[] {
+export function runsFromHtml(html: string, limit = MAX_PASTE_CHARS): TextRun[] {
   if (!html) {
     return []
   }
@@ -1055,12 +1058,12 @@ export function runsFromHtml(html: string): TextRun[] {
     // No parser (a non-DOM host): the payload's text is better than nothing,
     // and stripping tags with a regex here would be the blocklist this
     // function exists to avoid, so the whole string is treated as plain.
-    return normaliseRuns(plainToRuns(html.slice(0, MAX_PASTE_CHARS)))
+    return normaliseRuns(plainToRuns(html.slice(0, limit)))
   }
 
   const doc = new Parser().parseFromString(html, 'text/html')
   const root = (doc?.body ?? doc?.documentElement) as DomLike | undefined
-  return root ? runsFromDom(root) : []
+  return root ? runsFromDom(root, false, limit) : []
 }
 
 // ---------------------------------------------------------------------------

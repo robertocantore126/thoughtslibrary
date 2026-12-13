@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  BIconBoundingBoxCircles,
   BIconLink45deg,
   BIconListOl,
   BIconListUl,
@@ -15,6 +16,7 @@ import {
   BIconX,
 } from 'bootstrap-icons-vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { cssZoomOf, useChartZoom } from '../../composables/useChartZoom'
 import { htmlToMarkdown, renderMarkdown } from '../../helpers/markdown'
 import { useStore } from '../../store'
 
@@ -52,8 +54,12 @@ function positionPopup() {
     return
   }
 
-  const tileRect = tileEl.getBoundingClientRect()
-  const hostRect = host.getBoundingClientRect()
+  // Screen pixels to the panel's own.
+  const scale = cssZoomOf(host)
+  const tile = tileEl.getBoundingClientRect()
+  const area = host.getBoundingClientRect()
+  const tileRect = { left: tile.left / scale, top: tile.top / scale, width: tile.width / scale }
+  const hostRect = { left: area.left / scale, top: area.top / scale, width: area.width / scale, height: area.height / scale }
   const gap = 12
   const popupWidth = popupEl.value.offsetWidth
   const popupHeight = popupEl.value.offsetHeight
@@ -184,6 +190,8 @@ watch(note, () => {
   })
 })
 
+watch(useChartZoom().zoom, () => nextTick(positionPopup))
+
 function handleWindowKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && store.notesPopupVisible) {
     store.closeNotesPopup()
@@ -233,6 +241,16 @@ onUnmounted(() => {
     <div class="notes-popup-header">
       <span class="notes-popup-icon" aria-hidden="true"><BIconSticky /></span>
       <span class="notes-popup-title">{{ tileTitle }}</span>
+      <button
+        v-if="store.activeFreeformId"
+        class="notes-popup-close notes-popup-freeform"
+        type="button"
+        title="Open the freeform note"
+        aria-label="Open the freeform note"
+        @click="store.openFreeformNote"
+      >
+        <BIconBoundingBoxCircles />
+      </button>
       <button
         class="notes-popup-close"
         type="button"
@@ -317,7 +335,7 @@ onUnmounted(() => {
   position: absolute;
   width: 500px;
   max-width: calc(100% - 24px);
-  max-height: 72vh;
+  max-height: calc(72vh / var(--ui-zoom));
   display: flex;
   flex-direction: column;
   z-index: 50;
@@ -377,6 +395,10 @@ onUnmounted(() => {
   justify-content: center;
   border-radius: 5px;
   padding: 0;
+}
+
+.notes-popup-freeform {
+  color: #5ddb8f;
 }
 
 .notes-popup-close:hover {
@@ -462,7 +484,7 @@ onUnmounted(() => {
 .notes-editor {
   flex: 1;
   min-height: 240px;
-  max-height: calc(72vh - 96px);
+  max-height: calc(72vh / var(--ui-zoom) - 96px);
   overflow-y: auto;
   padding: 12px 14px;
   outline: none;

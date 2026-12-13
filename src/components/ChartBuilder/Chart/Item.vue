@@ -4,6 +4,7 @@ import type { ChartItem } from '../../../types'
 import { BIconX } from 'bootstrap-icons-vue'
 import { v4 as uuidv4 } from 'uuid'
 import { computed } from 'vue'
+import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
@@ -126,6 +127,7 @@ function handleDragStart(ev: DragEvent) {
   // The notes popup is anchored to its tile, so it would hang over a stale
   // position for the whole drag. Close it as soon as the drag begins.
   store.closeNotesPopup()
+  store.closeFreeformNote()
 
   // Shift turns the drag into a link gesture: same grab, different meaning, so
   // the move payload is never written and the tile cannot be relocated by it.
@@ -150,6 +152,7 @@ function handleDragStart(ev: DragEvent) {
     const scaledSize = BASE_ITEM_SIZE_PX
     container.style.height = `${scaledSize}px`
     container.style.width = `${scaledSize}px`
+    container.style.zoom = 'var(--chart-zoom)'
 
     const appEl = document.querySelector('#app')
     appEl?.appendChild(container)
@@ -157,7 +160,8 @@ function handleDragStart(ev: DragEvent) {
 
     ev.dataTransfer.effectAllowed = 'move'
     ev.dataTransfer.setData('application/json', dragData)
-    ev.dataTransfer.setDragImage(container, scaledSize / 2, scaledSize / 2)
+    const middle = scaledSize / 2 * cssZoomOf(container)
+    ev.dataTransfer.setDragImage(container, middle, middle)
   }
 }
 
@@ -296,6 +300,7 @@ function deleteItem() {
       <span v-if="props.item && store.tileHasLayer(props.item.id)" class="layer-indicator" aria-hidden />
       <span v-else-if="props.item?.notes?.trim()" class="notes-indicator" aria-hidden />
       <span v-if="hasMindmap" class="mindmap-indicator" aria-hidden />
+      <span v-if="props.item && store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
       <img
         v-if="thoughtAttachmentUrl"
         :src="thoughtAttachmentUrl"
@@ -349,6 +354,12 @@ function deleteItem() {
   z-index: 2;
 }
 
+/* The map covers the whole window but is drawn inside its tile, so the tile
+   has to rise above the layer view (40) it may have been opened from. */
+.item:has(> .mindmap-overlay) {
+  z-index: 50;
+}
+
 .cover-frame {
   display: flex;
   align-items: center;
@@ -395,6 +406,19 @@ function deleteItem() {
   height: 10px;
   border-radius: 2px;
   background: #63ecff;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.freeform-indicator {
+  /* Beside the others rather than above: a tile can carry all three. */
+  position: absolute;
+  right: 22px;
+  bottom: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #5ddb8f;
   pointer-events: none;
   z-index: 2;
 }

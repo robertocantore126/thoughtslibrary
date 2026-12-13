@@ -6,6 +6,22 @@
     --input-bg: #cccccc;
 
     color-scheme: dark;
+
+    /* The whole interface, drawn at the size it had at 80% browser zoom. Only
+       where all three columns fit: the stacked layout of a small screen is
+       sized for fingers and stays as it is. See useChartZoom.ts. */
+    --ui-zoom: 1;
+    --chart-zoom: 1;
+}
+
+@media screen and (min-width: 1201px) {
+    :root {
+        --ui-zoom: 0.8;
+    }
+}
+
+#app {
+    zoom: var(--ui-zoom);
 }
 
 .dnd-container {

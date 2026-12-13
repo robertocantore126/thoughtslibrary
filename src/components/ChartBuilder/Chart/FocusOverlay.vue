@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { BIconDiagram3 } from 'bootstrap-icons-vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { cssZoomOf, useChartZoom } from '../../../composables/useChartZoom'
 import { useStore } from '../../../store'
 import LayerTile from './LayerTile.vue'
 import TileLinks from './TileLinks.vue'
 
 const store = useStore()
+const { zoom: chartZoom } = useChartZoom()
 
 // True while a layer tile is mid-drag. The empty-cell drop targets below are
 // inert until then, so they never swallow the backdrop clicks that exit focus.
@@ -215,10 +217,13 @@ function updateGeometry() {
   const builderRect = builder.getBoundingClientRect()
   const vpRect = viewport?.getBoundingClientRect() ?? builderRect
 
-  hostStyle.left = vpRect.left - builderRect.left
-  hostStyle.top = vpRect.top - builderRect.top
-  hostStyle.width = vpRect.width
-  hostStyle.height = vpRect.height
+  // The overlay is drawn at the chart's zoom, so that its tiles match the
+  // cells under them, and everything measured here is in screen pixels.
+  const scale = cssZoomOf(document.querySelector('#chart'))
+  hostStyle.left = (vpRect.left - builderRect.left) / scale
+  hostStyle.top = (vpRect.top - builderRect.top) / scale
+  hostStyle.width = vpRect.width / scale
+  hostStyle.height = vpRect.height / scale
 
   const hostLeft = vpRect.left
   const hostTop = vpRect.top
@@ -236,8 +241,8 @@ function updateGeometry() {
   for (const offset of offsets) {
     const cellRect = getCellRect(offset)
     positions[offset] = {
-      left: cellRect.left - hostLeft,
-      top: cellRect.top - hostTop,
+      left: (cellRect.left - hostLeft) / scale,
+      top: (cellRect.top - hostTop) / scale,
     }
   }
 }
@@ -262,7 +267,7 @@ function tileStyle(offset: string, stagger: number): Record<string, string> {
 let noteOpenAtPress = false
 
 function handleBackdropMousedown() {
-  noteOpenAtPress = store.notesPopupVisible
+  noteOpenAtPress = store.notesPopupVisible || store.freeformVisible
 }
 
 function handleBackdropClick() {
@@ -313,7 +318,7 @@ function spotStyle(): Record<string, string> {
 function handleKeydown(event: KeyboardEvent) {
   // With the mindmap overlay open (opened from the reserved spot) Escape
   // belongs to the map: the first press closes it, only the next leaves focus.
-  if (event.key === 'Escape' && store.focusedTileId && !store.notesPopupVisible && !store.mindmapKey) {
+  if (event.key === 'Escape' && store.focusedTileId && !store.notesPopupVisible && !store.freeformVisible && !store.mindmapKey) {
     store.exitFocus()
   }
 }
@@ -328,6 +333,7 @@ watch(
     () => store.chart.title,
     () => store.chart.showTitles,
     () => store.chart.font,
+    chartZoom,
   ],
   updateGeometry,
   { immediate: true },
@@ -442,6 +448,7 @@ onUnmounted(() => {
 
 <style scoped>
 .focus-overlay {
+  zoom: var(--chart-zoom);
   position: absolute;
   z-index: 40;
   overflow: hidden;

@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import { v4 as uuidv4 } from 'uuid'
+import { createDoc } from './freeform/ops'
+import { writeDoc } from './freeform/storage'
 import { useMindmapStore } from './mindmap/store'
 import {
   BackgroundTypes,
@@ -19,6 +21,10 @@ export interface State {
   selection: Selection | null
   notesPopupKey: Selection | null
   mindmapKey: Selection | null
+  // The tile whose freeform note is open, by item id. It only shows while that
+  // tile is also the selected one (see freeformVisible), so nothing that
+  // clears or moves the selection has to know about it.
+  freeformItemId: string | null
   focusedTileId: string | null
   resizeBlockMessage: string | null
   // Timestamp of the last successful save to a file. Bumped on every save so a
@@ -535,6 +541,7 @@ export const initialState = {
   selection: null,
   notesPopupKey: null,
   mindmapKey: null,
+  freeformItemId: null,
   focusedTileId: null,
   resizeBlockMessage: null,
   lastSavedAt: null,
@@ -689,7 +696,11 @@ export const useStore = defineStore('store', {
         return
       }
 
-      this.chart = previous
+      // Boards live outside the chart, so undoing some other change must not
+      // take a note made since then off its tile. Undo only ever brings back
+      // a note that was removed.
+      const freeformNotes = { ...previous.freeformNotes, ...this.chart.freeformNotes }
+      this.chart = Object.keys(freeformNotes).length > 0 ? { ...previous, freeformNotes } : previous
 
       if (this.selection && !resolveItemAt(this.chart, this.selection)) {
         this.selection = null
@@ -857,6 +868,7 @@ export const useStore = defineStore('store', {
       this.selection = item ? { kind: 'tile', key } : null
       this.notesPopupKey = item && item.notes?.trim() ? { kind: 'tile', key } : null
       this.mindmapKey = null
+      this.freeformItemId = item && !this.notesPopupKey && this.chart.freeformNotes?.[item.id] ? item.id : null
     },
     markChartSaved() {
       this.lastSavedAt = Date.now()
@@ -867,7 +879,50 @@ export const useStore = defineStore('store', {
     openNotesPopup() {
       if (this.selection) {
         this.notesPopupKey = this.selection
+        this.freeformItemId = null
       }
+    },
+    openFreeformNote() {
+      const item = this.activeTile?.item
+      if (item && this.chart.freeformNotes?.[item.id]) {
+        this.freeformItemId = item.id
+        this.notesPopupKey = null
+      }
+    },
+    closeFreeformNote() {
+      this.freeformItemId = null
+    },
+    // Puts an empty board on the selected tile and opens it. The board is
+    // written first: a tile naming a board that was never saved would open on
+    // an error. Not an undo step — see undoChartChange.
+    async createFreeformNote(): Promise<string | null> {
+      const item = this.activeTile?.item
+      if (!item || this.chart.freeformNotes?.[item.id]) {
+        return null
+      }
+      const doc = createDoc(uuidv4())
+      const failure = await writeDoc(doc)
+      if (failure) {
+        return failure
+      }
+      // Another chart may have been opened while that was being written.
+      if (findSelectionForItem(this.chart, item.id)) {
+        this.chart = { ...this.chart, freeformNotes: { ...this.chart.freeformNotes, [item.id]: doc.id } }
+        this.openFreeformNote()
+      }
+      return null
+    },
+    // Takes the note off the tile. The board itself stays stored for a day
+    // (see collectUnusedFreeform), which is what lets Ctrl+Z bring it back.
+    removeFreeformNote() {
+      const item = this.activeTile?.item
+      if (!item || !this.chart.freeformNotes?.[item.id]) {
+        return
+      }
+      this.recordChartChange()
+      const { [item.id]: _removed, ...freeformNotes } = this.chart.freeformNotes
+      this.chart = { ...this.chart, freeformNotes }
+      this.freeformItemId = null
     },
     // Mindmaps are a grid-tile feature (Lane F): a layer tile never gets one.
     // Opening a mindmap makes the whole editing session a single chart change
@@ -881,6 +936,7 @@ export const useStore = defineStore('store', {
       }
       this.mindmapKey = this.selection
       this.notesPopupKey = null
+      this.freeformItemId = null
       this.recordChartChange()
     },
     closeMindmap() {
@@ -1180,6 +1236,14 @@ export const useStore = defineStore('store', {
         items: itemsFromCoordinates(coordinates, { x: width, y: height }),
         ...(relatedLayers ? { relatedLayers } : {}),
       }
+      // Entries of tiles deleted since the last load: nothing can undo their
+      // way back any more, and they would keep the boards stored forever.
+      if (payload.freeformNotes) {
+        this.chart.freeformNotes = Object.fromEntries(
+          Object.entries(payload.freeformNotes).filter(([itemId]) => findSelectionForItem(this.chart, itemId)),
+        )
+      }
+      this.freeformItemId = null
       this.selection = null
       this.notesPopupKey = null
       this.mindmapKey = null
@@ -1341,6 +1405,7 @@ export const useStore = defineStore('store', {
       const item = this.chart.relatedLayers?.[p.parentId]?.[p.offset]
       this.selection = item ? { kind: 'layer', parentId: p.parentId, offset: p.offset } : null
       this.notesPopupKey = item && item.notes?.trim() ? { kind: 'layer', parentId: p.parentId, offset: p.offset } : null
+      this.freeformItemId = item && !this.notesPopupKey && this.chart.freeformNotes?.[item.id] ? item.id : null
     },
     // Fills the focused layer's first empty in-bounds cell when focus mode is
     // on, otherwise the main grid's first empty cell.
@@ -1455,6 +1520,14 @@ export const useStore = defineStore('store', {
     },
     notesPopupVisible(state): boolean {
       return !!state.selection && !!state.notesPopupKey && selectionsEqual(state.notesPopupKey, state.selection)
+    },
+    /** The board id of the selected tile's freeform note, if it has one. */
+    activeFreeformId(state): string | null {
+      const item = this.activeTile?.item
+      return (item && state.chart.freeformNotes?.[item.id]) || null
+    },
+    freeformVisible(state): boolean {
+      return !!this.activeFreeformId && this.activeTile?.item.id === state.freeformItemId
     },
     activeTileRating(_state): number {
       const active = this.activeTile

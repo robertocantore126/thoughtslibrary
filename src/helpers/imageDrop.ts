@@ -127,6 +127,15 @@ function getDroppedImageUrlFromDataTransfer(dataTransfer: DataTransfer): string 
   return null
 }
 
+/**
+ * Every picture a drop or paste carries: files, or failing those the address
+ * of one dragged from a web page. Synchronous for the reason given below.
+ */
+export function imagesFromDataTransfer(dataTransfer: DataTransfer): { files: File[], url: string | null } {
+  const files = Array.from(dataTransfer.files).filter(isSupportedImageFile)
+  return { files, url: files.length ? null : getDroppedImageUrlFromDataTransfer(dataTransfer) }
+}
+
 function titleForUrl(rawUrl: string): string {
   if (rawUrl.startsWith('data:')) {
     return 'Dropped image'

@@ -635,6 +635,10 @@ onUnmounted(() => {
 
 <style scoped>
 .mindmap-overlay {
+  /* Mounted inside its tile, so it would inherit the chart's zoom. The map has
+     a camera of its own that works in screen pixels: cancel both zooms, and
+     give the interface one back to the bars around the map. */
+  zoom: calc(1 / (var(--ui-zoom) * var(--chart-zoom)));
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -670,6 +674,9 @@ onUnmounted(() => {
 }
 
 .mindmap-toolbar {
+  zoom: var(--ui-zoom);
+  /* Clear of the Trace pill, which covered Close. */
+  padding-right: 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;

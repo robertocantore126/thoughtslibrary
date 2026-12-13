@@ -6,8 +6,11 @@ import LocalStorageWatcher from './components/LocalStorageWatcher.vue'
 import Sidebar from './components/Sidebar/index.vue'
 import TitlesSidebar from './components/TitlesSidebar.vue'
 import TracerButton from './components/TracerButton.vue'
+import { useChartZoomControls } from './composables/useChartZoom'
 import { saveCurrentChartToFile } from './helpers/imports'
 import './global.css'
+
+useChartZoomControls()
 
 // Saving is silent on success - Ctrl+S is meant to be a quick, repeatable
 // action, and a confirmation dialog on every press defeats that. Failures
@@ -77,6 +80,9 @@ h1, h2, h3, h4 {
 }
 
 body {
+  /* The shell is exactly the window; the default 8px pushed its right edge,
+  and with it the sidebar's buttons, under a page scrollbar. */
+  margin: 0;
   background: #2a2a2a;
   touch-action: manipulation;
 }
@@ -113,8 +119,9 @@ select {
 }
 
 .main-shell {
-  height: 100dvh;
-  width: 100vw;
+  /* Viewport units are scaled by the interface zoom like any other length. */
+  height: calc(100dvh / var(--ui-zoom));
+  width: calc(100vw / var(--ui-zoom));
   display: grid;
   grid-template-columns: 360px minmax(0, 1fr) 320px;
   overflow: hidden;
