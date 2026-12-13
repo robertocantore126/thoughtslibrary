@@ -9,7 +9,7 @@ import { collectChartExportAssets, inlineStoredChartAssets, persistChartAssets }
 import { forceRefresh } from './chart'
 import { type ExportTrace, startExportTrace, summariseChart } from './exportTrace'
 import { ensureWritePermission, getRememberedFileHandle, rememberFileHandle, type StoredFileHandle } from './fileHandles'
-import { safeFileName, saveBlob } from './files'
+import { chartNameFromFile, safeFileName, saveBlob } from './files'
 import { appendChart, findByUuid, getActiveChart, getActiveChartUuid, getRememberedChartFilePath, migrateChart, rememberChartFilePath, setActiveChart, updateStoredChart } from './localStorage'
 import { renderMarkdown } from './markdown'
 import { renderFrameToPdf } from './pdfFromDom'
@@ -104,13 +104,20 @@ function base64ToBytes(text: string): Uint8Array {
   return Uint8Array.from(decoded, char => char.charCodeAt(0))
 }
 
+/** What the chart is called: its title, or else the file it lives in. */
+function activeChartName(): string {
+  return useStore().chart.title?.trim() || getActiveChart()?.fileName || ''
+}
+
 async function packActiveChart(): Promise<{ content: string, title: string }> {
+  // Read together with the chart: both may be edited while it is being packed.
+  const title = activeChartName()
   const uuid = getActiveChartUuid()
   const activeChart = await inlineStoredChartAssets(getActiveChartForOutput())
   const exportObj: StoredCharts = { [uuid]: activeChart }
   const zlibbed = await zlib(new TextEncoder().encode(JSON.stringify(exportObj)))
 
-  return { content: bytesToBase64(zlibbed), title: activeChart.data.title }
+  return { content: bytesToBase64(zlibbed), title }
 }
 
 export async function exportCurrentChart() {
@@ -564,7 +571,7 @@ async function writeChartToFile({ mode }: { mode: SaveChartMode }): Promise<stri
   if (!writeHandle && !getWindowApi()?.saveChartFile && typeof picker.showSaveFilePicker === 'function') {
     try {
       pickedHandle = await picker.showSaveFilePicker({
-        suggestedName: `${safeFileName(useStore().chart.title)}.topster`,
+        suggestedName: `${safeFileName(activeChartName())}.topster`,
         types: [{
           description: 'Topster files',
           accept: {
@@ -644,6 +651,17 @@ async function writeChartToFile({ mode }: { mode: SaveChartMode }): Promise<stri
   const savedPath = 'filePath' in result ? result.filePath || '' : ''
   if (savedPath && !savedViaHandle) {
     rememberChartFilePath(uuid, savedPath)
+  }
+
+  const saved = savedPath && findByUuid(uuid)
+  if (saved) {
+    try {
+      updateStoredChart({ ...saved, fileName: chartNameFromFile(savedPath) }, uuid)
+    }
+    catch (error) {
+      // The file is written; only the name in the list could not be updated.
+      console.error('Could not remember the file name:', error)
+    }
   }
 
   // Reaching here means the write succeeded - cancels and failures returned or
@@ -727,6 +745,7 @@ export async function importChart(event: Event) {
     const newChart = json[newChartUuid] as StoredPremigrationChart
 
     migrateChart(newChart)
+    newChart.fileName = chartNameFromFile(file.name)
     newChart.data = await persistChartAssets(newChart.data)
 
     let overwriteConsent = false
@@ -752,7 +771,7 @@ export async function importChart(event: Event) {
       if (importedFilePath) {
         rememberChartFilePath(newChartUuid, importedFilePath)
       }
-      alert(`"${newChart.data.title || 'Untitled'}" imported successfully!`)
+      alert(`"${newChart.data.title || newChart.fileName || 'Untitled'}" imported successfully!`)
     }
   }
   catch (e) {

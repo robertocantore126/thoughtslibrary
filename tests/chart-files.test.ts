@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { safeFileName } from '../src/helpers/files'
+import { chartNameFromFile, safeFileName } from '../src/helpers/files'
 import { parseUploadedText, saveCurrentChartAs, saveCurrentChartToFile } from '../src/helpers/imports'
-import { appendChart, setActiveChart } from '../src/helpers/localStorage'
+import { appendChart, findByUuid, setActiveChart } from '../src/helpers/localStorage'
 import { createEmptyChart, useStore } from '../src/store'
 
 describe('a file name made from a chart title', () => {
@@ -60,6 +60,13 @@ describe('saving to a file on the desktop', () => {
     expect(await saveCurrentChartToFile()).toBe('Città.topster')
     expect(await titleIn('Città.topster')).toBe('Roma')
     expect(dialogs).toEqual(['Città.topster'])
+  })
+
+  it('names an untitled chart after its file', async () => {
+    const uuid = open('')
+    await saveCurrentChartToFile()
+    expect(findByUuid(uuid)!.fileName).toBe('chart')
+    expect(chartNameFromFile('C:\\\\charts\\\\aws.topster')).toBe('aws')
   })
 
   it('refuses to overwrite a file that now holds another chart', async () => {

@@ -39,6 +39,11 @@ export function safeFileName(title: string | undefined, fallback = 'chart'): str
   return /^(?:con|prn|aux|nul|com\d|lpt\d)?$/i.test(name) ? fallback : name
 }
 
+/** A chart file's name without its folder and extension. */
+export function chartNameFromFile(path: string): string {
+  return path.replace(/^.*[\\/]/, '').replace(/\.topster$/i, '').trim()
+}
+
 export function saveBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

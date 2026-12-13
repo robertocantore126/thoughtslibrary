@@ -130,11 +130,14 @@ export interface PreMigrationChart extends Chart {
 }
 
 export interface StoredChart {
+  /** File it was opened from or saved to: what an untitled chart is called. */
+  fileName?: string
   timestamp: number
   data: Chart
 }
 
 export interface StoredPremigrationChart {
+  fileName?: string
   timestamp: number
   data: PreMigrationChart
 }

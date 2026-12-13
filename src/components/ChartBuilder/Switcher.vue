@@ -17,7 +17,8 @@ const activeChartUuid: Ref<string> = ref(getActiveChartUuid())
 const charts: ShallowRef<Readonly<StoredCharts>> = shallowRef(getStoredChartsSnapshot())
 const chartUuids: Ref<string[]> = ref(getUuids())
 
-watch(() => store.chart, () => {
+// Saving to a file can rename an untitled chart without changing it.
+watch(() => [store.chart, store.lastSavedAt], () => {
   updateChartList()
 })
 
@@ -49,6 +50,10 @@ function optionLabel(uuid: string): string {
   const title = uuid === activeChartUuid.value ? store.chart.title : stored?.data?.title
   if (title?.trim()) {
     return title
+  }
+
+  if (stored?.fileName) {
+    return stored.fileName
   }
 
   const created = new Date(stored?.timestamp || 0)
