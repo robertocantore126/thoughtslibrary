@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useChartPan } from '../../../composables/useChartPan'
 import { useStore } from '../../../store'
 import { BackgroundTypes, type Chart } from '../../../types'
+import TileGroups from '../Study/TileGroups.vue'
 import Row from './Row.vue'
 import TileLinks from './TileLinks.vue'
 
@@ -94,6 +95,7 @@ const visualRows = computed<VisualRow[]>(() => {
       to 15%, and arrows painted at full strength over it would be the only
       bright thing left on a chart the user has deliberately pushed back. -->
       <TileLinks v-if="!isFocusMode" :links="store.gridLinks" />
+      <TileGroups v-if="!isFocusMode" />
     </div>
   </div>
 </template>

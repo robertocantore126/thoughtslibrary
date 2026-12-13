@@ -290,7 +290,7 @@ async function runCoverAdoption() {
   try {
     await adoptChartCovers(
       assets,
-      (asset, localUrl) => store.replaceItemAsset({ itemId: asset.itemId, field: asset.field, url: localUrl }),
+      (asset, localUrl) => store.replaceItemAsset({ itemId: asset.itemId, field: asset.field, from: asset.url, url: localUrl }),
       // Abandon the run the moment the user switches charts, rather than
       // writing covers resolved for one chart into whichever is open now.
       () => getActiveChartUuid() !== adoptionChartUuid,

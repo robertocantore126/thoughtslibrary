@@ -151,14 +151,7 @@ function addTile(direction: Direction) {
   store.addLayerTile({ parentId: props.parentId, fromOffset: props.offset, direction })
 }
 
-function handleTileClick(event: MouseEvent) {
-  if (event.ctrlKey || event.metaKey) {
-    event.preventDefault()
-    event.stopPropagation()
-    deleteLayerTile()
-    return
-  }
-
+function handleTileClick() {
   // The parent is a grid tile, not a member of its own layer - offset "0,0" is
   // never stored, so selectLayerTile would find nothing and select nothing,
   // leaving the focused tile's own notes and rating unreachable while focused.
@@ -333,18 +326,11 @@ async function handleDrop(ev: DragEvent) {
   }
 
   if (dragData && isChartItem(dragData.item)) {
-    // The parent is a grid tile, not a layer member, so it takes no layer
-    // drops: writing one here would create a phantom "0,0" entry — invisible,
-    // unreachable, and it pins the chart's minimum size. A no-op.
-    if (!props.isParent) {
-      store.setLayerTileItem({ parentId: props.parentId, offset: props.offset, item: dragData.item })
-    }
+    store.changeTileImage(props.item.id, dragData.item)
     return
   }
 
-  if (!props.isParent) {
-    await tryHandleExternalImageDrop(ev)
-  }
+  await tryHandleExternalImageDrop(ev)
 }
 
 // Releases the offscreen drag image and disarms the overlay's drop targets.
@@ -357,14 +343,10 @@ function handleDragEnd() {
 }
 
 function addDroppedImageToTile(coverURL: string, title: string) {
-  store.setLayerTileItem({
-    parentId: props.parentId,
-    offset: props.offset,
-    item: {
-      id: uuidv4(),
-      title: title || 'Dropped image',
-      coverURL,
-    },
+  store.changeTileImage(props.item.id, {
+    id: uuidv4(),
+    title: title || 'Dropped image',
+    coverURL,
   })
 }
 

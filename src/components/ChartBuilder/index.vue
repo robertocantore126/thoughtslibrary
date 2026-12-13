@@ -3,6 +3,7 @@ import FocusOverlay from './Chart/FocusOverlay.vue'
 import Chart from './Chart/index.vue'
 import FreeformDock from './Freeform/FreeformDock.vue'
 import NotesPopup from './NotesPopup.vue'
+import Study from './Study/index.vue'
 import TopBar from './TopBar.vue'
 </script>
 
@@ -15,6 +16,7 @@ import TopBar from './TopBar.vue'
     <NotesPopup />
     <FreeformDock />
     <FocusOverlay />
+    <Study />
   </div>
 </template>
 
