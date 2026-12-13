@@ -1,7 +1,9 @@
+import type { CellArea, TileGroup } from './study/types'
 import { defineStore } from 'pinia'
 import { v4 as uuidv4 } from 'uuid'
 import { createDoc } from './freeform/ops'
 import { writeDoc } from './freeform/storage'
+import { keepStudyResults, nextGroupColor, normalizeGroups } from './study/groups'
 import {
   BackgroundTypes,
   type Chart,
@@ -667,7 +669,12 @@ export const useStore = defineStore('store', {
       // take a note made since then off its tile. Undo only ever brings back
       // a note that was removed.
       const freeformNotes = { ...previous.freeformNotes, ...this.chart.freeformNotes }
-      this.chart = Object.keys(freeformNotes).length > 0 ? { ...previous, freeformNotes } : previous
+      const groups = keepStudyResults(previous.groups, this.chart.groups)
+      this.chart = {
+        ...previous,
+        ...(Object.keys(freeformNotes).length > 0 ? { freeformNotes } : {}),
+        ...(groups ? { groups } : {}),
+      }
 
       if (this.selection && !resolveItemAt(this.chart, this.selection)) {
         this.selection = null
@@ -778,6 +785,36 @@ export const useStore = defineStore('store', {
       this.chart = chartWithLinks(this.chart, kept)
     },
     // For changing the place of a current item
+    // --- Groups: blocks of the grid with quizzes and flashcards (src/study) ---
+    addTileGroup(area: CellArea): string {
+      const groups = this.chart.groups ?? []
+      const group: TileGroup = { id: uuidv4(), area, color: nextGroupColor(groups) }
+      this.recordChartChange()
+      this.chart = { ...this.chart, groups: [...groups, group] }
+      return group.id
+    },
+    // Scores and ratings pass `undoable: false`: they are results, and Ctrl+Z
+    // after a run is meant for whatever was changed on the chart before it.
+    updateTileGroup(id: string, change: (group: TileGroup) => TileGroup, { undoable = true } = {}) {
+      const group = this.chart.groups?.find(entry => entry.id === id)
+      const next = group && change(group)
+      if (!next || next === group) {
+        return
+      }
+      if (undoable) {
+        this.recordChartChange()
+      }
+      this.chart = { ...this.chart, groups: this.chart.groups!.map(entry => entry.id === id ? next : entry) }
+    },
+    removeTileGroup(id: string) {
+      const groups = this.chart.groups?.filter(group => group.id !== id)
+      if (!groups || groups.length === this.chart.groups!.length) {
+        return
+      }
+      this.recordChartChange()
+      const { groups: _groups, ...rest } = this.chart
+      this.chart = groups.length > 0 ? { ...rest, groups } : rest
+    },
     moveItem(payload: { oldIndex: number, newIndex: number }) {
       if (!this.canMoveTile(payload.oldIndex, payload.newIndex)) {
         return
@@ -1165,6 +1202,9 @@ export const useStore = defineStore('store', {
         this.chart.freeformNotes = Object.fromEntries(
           Object.entries(payload.freeformNotes).filter(([itemId]) => findSelectionForItem(this.chart, itemId)),
         )
+      }
+      if (payload.groups) {
+        this.chart.groups = normalizeGroups(payload.groups)
       }
       this.freeformItemId = null
       this.selection = null

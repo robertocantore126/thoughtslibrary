@@ -1,5 +1,6 @@
 import type { PortableFreeform } from './freeform/portable'
 import type { Sheet } from './mindmap/types'
+import type { TileGroup } from './study/types'
 
 export interface ChartItem {
   id: string // NEW — uuid v4, required on every item
@@ -80,6 +81,7 @@ export interface Chart {
   // Present ONLY in a file: the boards `freeformNotes` names, with pictures.
   freeformData?: PortableFreeform
   links?: TileLink[] // arrows between tiles, by ChartItem.id
+  groups?: TileGroup[] // blocks of the grid, with their quizzes and flashcards
   items: Array<ChartItem | null>
   size: ChartSize
   showNumbers: boolean

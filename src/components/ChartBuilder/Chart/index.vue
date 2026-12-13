@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useChartPan } from '../../../composables/useChartPan'
 import { useStore } from '../../../store'
 import { BackgroundTypes, type Chart } from '../../../types'
+import TileGroups from '../Study/TileGroups.vue'
 import Row from './Row.vue'
 import TileLinks from './TileLinks.vue'
 
@@ -81,6 +82,7 @@ const visualRows = computed<VisualRow[]>(() => {
           {{ store.chart.title }}
         </p>
       </div>
+      <TileGroups v-if="!isFocusMode" />
       <div class="row-flex" :style="{ gap: `${store.chart.gap}px`, padding: `${store.chart.gap}px`, paddingTop: store.chart.title ? `${store.chart.gap / 2}px` : `${store.chart.gap}px` }">
         <Row
           v-for="row in visualRows"
