@@ -10,7 +10,7 @@ import { plainToRuns, runStyle } from '../../../freeform/richtext'
 import { shapePath } from '../../../freeform/shapes'
 import { imageUrl } from '../../../freeform/storage'
 import { useFreeformStore } from '../../../freeform/store'
-import { DEFAULT_FONT_SIZE } from '../../../freeform/types'
+import { DEFAULT_FONT_SIZE, PASTE_TEXT_WIDTH } from '../../../freeform/types'
 
 const props = defineProps<{
   item: FreeformItem
@@ -57,7 +57,10 @@ const contentStyle = computed(() => {
     color: item.color ?? (backdrop.value && inkOn(backdrop.value)),
     textAlign: item.align ?? (item.kind === 'shape' ? 'center' as const : 'left' as const),
     width: autoWidth.value ? 'max-content' : `${area.value.w / stretch}px`,
-    whiteSpace: autoWidth.value ? 'pre' as const : 'pre-wrap' as const,
+    // As wide as its longest line, but only up to a comfortable reading width:
+    // a pasted paragraph is one line until something makes it wrap.
+    maxWidth: autoWidth.value ? `${Math.round(PASTE_TEXT_WIDTH * Math.max(1, (item.fontSize ?? DEFAULT_FONT_SIZE) / DEFAULT_FONT_SIZE))}px` : undefined,
+    whiteSpace: 'pre-wrap' as const,
     transform: stretch === 1 ? undefined : `scaleX(${stretch})`,
   }
 })

@@ -25,6 +25,13 @@ describe('pasting a formatted page', () => {
     expect(text('<div>a</div><div><br></div><div>b</div><div>c</div>')).toBe('a\n\nb\nc')
   })
 
+  it('sets apart headings and spaced blocks that are only divs', () => {
+    expect(text('<div>Intro <b>bold</b></div><div role="heading" aria-level="3">Title</div><ul style="margin:0"><li>a</li><li style="margin-bottom:8px">b</li><li>c</li></ul>'))
+      .toBe('Intro bold\n\nTitle\n• a\n• b\n• c')
+    expect(text('<div>Intro</div><div><span style="font-weight:700">Title</span></div><div>text</div>')).toBe('Intro\n\nTitle\ntext')
+    expect(text('<div style="margin:0px 0px 10px">a</div><div>b</div><div style="padding-top:12px">c</div>')).toBe('a\n\nb\n\nc')
+  })
+
   it('writes one bullet per list item, however many styles it has', () => {
     expect(text('<p>Before</p><ul>\n<li><p>one <b>bold</b> end</p></li>\n<li>two<ul><li>deep</li></ul></li>\n</ul><p>After</p>'))
       .toBe('Before\n\n• one bold end\n• two\n  • deep\n\nAfter')

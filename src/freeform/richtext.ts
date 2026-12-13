@@ -583,6 +583,35 @@ function hasNoMargin(style: Record<string, string>, side: 'top' | 'bottom'): boo
   return value !== undefined && Number.parseFloat(value) === 0
 }
 
+/** Whether a block's own style asks for visible space on one side. */
+function hasSpace(style: Record<string, string>, side: 'top' | 'bottom'): boolean {
+  return ['margin', 'padding'].some((name) => {
+    const parts = style[name]?.trim().split(/\s+/) ?? []
+    const value = style[`${name}-${side}`] ?? (side === 'top' ? parts[0] : parts[2] ?? parts[0])
+    return Number.parseFloat(value ?? '') >= 6
+  })
+}
+
+/** A short line that is bold from end to end: a heading in all but its tag. */
+function isBoldLine(node: DomLike): boolean {
+  const text = plainText(node).trim()
+  const bold = (part: DomLike, inherited: boolean): boolean => {
+    if (part.nodeType === TEXT_NODE) {
+      return inherited || !part.nodeValue?.trim()
+    }
+    if (part.nodeType !== ELEMENT_NODE) {
+      return true
+    }
+    const tag = String(part.tagName ?? '').toUpperCase()
+    if (part !== node && (BLOCK_TAGS.has(tag) || tag === 'BR')) {
+      return false
+    }
+    const now = marksForElement(tag, parseStyleAttr(part.getAttribute?.('style') ?? null), { bold: inherited }).bold ?? false
+    return Array.from(part.childNodes ?? []).every(child => bold(child, now))
+  }
+  return text.length > 0 && text.length <= 80 && bold(node, false)
+}
+
 function plainText(node: DomLike): string {
   return node.nodeType === TEXT_NODE
     ? node.nodeValue ?? ''
@@ -622,8 +651,11 @@ function openForNote(
     note.wordLevel = Number(level[1])
   }
 
-  if (HEADING_SIZES[tag]) {
-    marks.fontSize = HEADING_SIZES[tag]
+  const headingTag = read('role') === 'heading' ? `H${read('aria-level') ?? 2}` : tag
+  const isHeading = headingTag in HEADING_SIZES
+  if (isHeading) {
+    marks.fontSize = HEADING_SIZES[headingTag]
+    marks.bold ??= true
   }
   if (tag === 'FONT' && !style.color) {
     marks.color = read('color') ?? marks.color
@@ -632,7 +664,8 @@ function openForNote(
     marks.backgroundColor = '#ffe066'
   }
 
-  if (isSpaced(note, tag, read) && state.started && !hasNoMargin(style, 'top')) {
+  const headsText = isHeading || ((tag === 'P' || tag === 'DIV') && isBoldLine(node))
+  if (state.started && note.tight === 0 && (headsText || isSetApart(note, tag, style, read, 'top'))) {
     note.wide = true
   }
   if (tag === 'UL' || tag === 'OL') {
@@ -671,13 +704,23 @@ function closeForNote(
   if (tag === 'UL' || tag === 'OL') {
     note.lists.pop()
   }
-  if (isSpaced(note, tag, read) && state.started && !hasNoMargin(style, 'bottom')) {
+  if (state.started && isSetApart(note, tag, style, read, 'bottom')) {
     note.wide = true
   }
 }
 
-function isSpaced(note: NoteState, tag: string, read: (name: string) => string | null): boolean {
-  return SPACED_TAGS.has(tag) && note.tight === 0 && !(read('class') ?? '').startsWith('MsoList')
+/** Whether an empty line belongs on one side of this block. */
+function isSetApart(
+  note: NoteState,
+  tag: string,
+  style: Record<string, string>,
+  read: (name: string) => string | null,
+  side: 'top' | 'bottom',
+): boolean {
+  if (note.tight > 0 || !BLOCK_TAGS.has(tag) || TIGHT_TAGS.has(tag) || tag === 'TR' || (read('class') ?? '').startsWith('MsoList')) {
+    return false
+  }
+  return hasSpace(style, side) || (SPACED_TAGS.has(tag) && !hasNoMargin(style, side))
 }
 
 /** Append text under the current marks, honouring the paste cap. */
