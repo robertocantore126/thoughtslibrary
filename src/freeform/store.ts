@@ -115,28 +115,33 @@ export const useFreeformStore = defineStore('freeform', () => {
 
   // --- saving ---------------------------------------------------------------
 
-  let saveTimer: ReturnType<typeof setTimeout> | null = null
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  /** There are edits no save has taken yet, or the one that did failed. */
+  let unsaved = false
 
   async function flush() {
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-      saveTimer = null
-      if (doc.value) {
-        const saving = doc.value
-        const failure = await writeDoc(saving)
-        // The answer for a board that has since been closed is not about the
-        // one on screen.
-        if (doc.value?.id === saving.id || failure) {
-          saveError.value = failure ?? ''
-        }
-      }
+    clearTimeout(saveTimer)
+    const saving = doc.value
+    if (!unsaved || !saving) {
+      return
+    }
+    unsaved = false
+    const failure = await writeDoc(saving)
+    // The answer for a board that has since been closed is not about the one
+    // on screen.
+    const open = doc.value?.id === saving.id
+    if (open || failure) {
+      saveError.value = failure ?? ''
+    }
+    if (open && failure) {
+      // Closing the note tries once more.
+      unsaved = true
     }
   }
 
   function scheduleSave() {
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-    }
+    unsaved = true
+    clearTimeout(saveTimer)
     saveTimer = setTimeout(flush, SAVE_DELAY_MS)
   }
 
@@ -214,8 +219,15 @@ export const useFreeformStore = defineStore('freeform', () => {
     scheduleSave()
   }
 
-  const undo = () => step(undoStack, redoStack)
-  const redo = () => step(redoStack, undoStack)
+  function undo() {
+    commitTyping()
+    step(undoStack, redoStack)
+  }
+
+  function redo() {
+    commitTyping()
+    step(redoStack, undoStack)
+  }
 
   // --- open and close -------------------------------------------------------
 
@@ -232,6 +244,7 @@ export const useFreeformStore = defineStore('freeform', () => {
     undoStack.value = []
     redoStack.value = []
     gestureStart = null
+    unsaved = false
   }
 
   async function open(id: string) {
@@ -322,6 +335,17 @@ export const useFreeformStore = defineStore('freeform', () => {
   }
 
   /**
+   * Put an open text edit into the board. What is being typed is only in the
+   * editor until it loses focus, and the buttons around the board do not take
+   * the focus, so whatever ends an edit from outside has to ask for this.
+   */
+  function commitTyping() {
+    if (editingId.value) {
+      (document.activeElement as HTMLElement | null)?.blur()
+    }
+  }
+
+  /**
    * Finish an edit. Text left empty has no outline to click on and could never
    * be found again, so it goes; a shape or a Tab child without words stays.
    *
@@ -367,6 +391,7 @@ export const useFreeformStore = defineStore('freeform', () => {
 
   /** Add an item at a point; `from` also draws an arrow to it (a dropped arrow). */
   function insert(kind: InsertKind, at: Pt, from?: ArrowEnd) {
+    commitTyping()
     if (!doc.value) {
       return
     }
@@ -610,6 +635,7 @@ export const useFreeformStore = defineStore('freeform', () => {
     clearSelection,
     selectAll,
     startEdit,
+    commitTyping,
     finishEdit,
     containerAt,
     insert,

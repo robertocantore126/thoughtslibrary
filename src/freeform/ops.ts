@@ -332,10 +332,14 @@ export function pasteClip(doc: FreeformDoc, clip: FreeformClip, dx: number, dy: 
 
 export type Alignment = 'left' | 'centre' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-x' | 'distribute-y'
 
-/** Align or space out items. Tab children are left to their tree. */
+/**
+ * Align or space out items. Tab children are left to their tree, and what is
+ * in a container that is being aligned too comes along with it.
+ */
 export function alignItems(doc: FreeformDoc, ids: ReadonlySet<string>, boxes: ReadonlyMap<string, Rect>, how: Alignment): FreeformDoc {
+  const led = new Set([...ids].flatMap(id => [...withDependents(doc, [id])].filter(each => each !== id)))
   const picked = doc.items
-    .filter(item => ids.has(item.id) && !item.treeParentId && boxes.has(item.id))
+    .filter(item => ids.has(item.id) && !led.has(item.id) && !item.treeParentId && boxes.has(item.id))
     .map(item => ({ id: item.id, box: boxes.get(item.id)! }))
   if (picked.length < 2) {
     return doc

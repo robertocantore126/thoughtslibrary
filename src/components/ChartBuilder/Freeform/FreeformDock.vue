@@ -24,27 +24,20 @@ const freeform = useFreeformStore()
 
 const docId = computed(() => store.freeformVisible ? store.activeFreeformId : null)
 
-/** Put an open text edit into the board before anything takes the board away. */
-function commitTyping() {
-  if (freeform.editingId) {
-    (document.activeElement as HTMLElement | null)?.blur()
-  }
-}
-
 function close() {
-  commitTyping()
+  freeform.commitTyping()
   store.closeFreeformNote()
 }
 
 function openTextNote() {
-  commitTyping()
+  freeform.commitTyping()
   store.openNotesPopup()
 }
 
 // Sync: the tile that draws the board may re-render before this component's
 // turn comes, and the editor must still be there to be read.
 watch(docId, (id) => {
-  commitTyping()
+  freeform.commitTyping()
   void (id ? freeform.open(id) : freeform.close())
 }, { flush: 'sync', immediate: true })
 
@@ -78,7 +71,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 function saveNow(): Promise<void> {
-  commitTyping()
+  freeform.commitTyping()
   return freeform.flush()
 }
 

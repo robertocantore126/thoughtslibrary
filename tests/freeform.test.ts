@@ -4,10 +4,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clampChartZoom, MAX_CHART_ZOOM, MIN_CHART_ZOOM, wheelFactor } from '../src/composables/useChartZoom'
 import { grownCanvas, layoutBoxes, resizeBox, tileRect } from '../src/freeform/layout'
-import { addArrow, addItems, addTreeChild, addTreeSibling, copyItems, createDoc, freeTransform, makeContainer, makeShape, makeText, moveInTree, moveItems, pasteClip, removeItems, repairDoc, setContainer } from '../src/freeform/ops'
+import { addArrow, addItems, addTreeChild, addTreeSibling, alignItems, copyItems, createDoc, freeTransform, makeContainer, makeShape, makeText, moveInTree, moveItems, pasteClip, removeItems, repairDoc, setContainer } from '../src/freeform/ops'
 import { inlineChartFreeform, restoreChartFreeform } from '../src/freeform/portable'
 import { arrowRoute } from '../src/freeform/routing'
 import { collectUnusedFreeform, readDoc, readImage, storeImageBlob, writeDoc } from '../src/freeform/storage'
+import { useFreeformStore } from '../src/freeform/store'
 import { useStore } from '../src/store'
 import 'fake-indexeddb/auto'
 
@@ -66,6 +67,17 @@ describe('items', () => {
     const doc = setContainer(docWith(container, inside), new Set([inside.id]), container.id)
     const moved = moveItems(doc, [container.id], 10, 20).items.find(item => item.id === inside.id)!
     expect([moved.x - inside.x, moved.y - inside.y]).toEqual([10, 20])
+  })
+
+  it('aligning a container and what is inside it moves both once', () => {
+    const container = makeContainer({ x: 300, y: 0 })
+    const inside = makeShape('rect', { x: 320, y: 20 })
+    const other = makeShape('rect', { x: 0, y: 0 })
+    const doc = setContainer(docWith(container, inside, other), new Set([inside.id]), container.id)
+    const after = alignItems(doc, new Set([container.id, inside.id, other.id]), boxesOf(doc), 'left')
+    const moved = (id: string) => after.items.find(item => item.id === id)!.x - doc.items.find(item => item.id === id)!.x
+    expect(moved(container.id)).toBe(other.x - container.x)
+    expect(moved(inside.id)).toBe(moved(container.id))
   })
 
   it('a paste is independent of what was copied and keeps its tree', () => {
@@ -163,6 +175,24 @@ describe('the tile a board is drawn around', () => {
 })
 
 describe('storage', () => {
+  it('closing a note tries a failed save again', async () => {
+    setActivePinia(createPinia())
+    const store = useFreeformStore()
+    const doc = createDoc(crypto.randomUUID())
+    await writeDoc(doc)
+    await store.open(doc.id)
+    store.togglePaper()
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new Error('full')
+    })
+    await store.flush()
+    expect(store.saveError).toBe('full')
+    put.mockRestore()
+    await store.close()
+    const stored = await readDoc(doc.id)
+    expect(stored.kind === 'ok' && stored.doc.paper).toBe('light')
+  })
+
   it('sweeps only what is unreferenced and past the grace period', async () => {
     const image = await storeImageBlob(new Blob(['kept'], { type: 'image/png' }))
     const loose = await storeImageBlob(new Blob(['loose'], { type: 'image/png' }))
