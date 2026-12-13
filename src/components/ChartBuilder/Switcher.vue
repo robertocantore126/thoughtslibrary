@@ -45,16 +45,14 @@ function optionLabel(uuid: string): string {
   // The active chart's title comes from the live store: its debounced write
   // lags the edit by 300ms, so re-reading localStorage would keep showing the
   // previous title until the next mutation.
-  if (uuid === activeChartUuid.value && store.chart.title) {
-    return store.chart.title
-  }
-
   const stored = charts.value[uuid]
-  if (stored?.data?.title) {
-    return stored.data.title
+  const title = uuid === activeChartUuid.value ? store.chart.title : stored?.data?.title
+  if (title?.trim()) {
+    return title
   }
 
-  return `Untitled (${new Date(stored?.timestamp || 0).toUTCString()})`
+  const created = new Date(stored?.timestamp || 0)
+  return `Untitled (${created.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })})`
 }
 </script>
 
@@ -79,7 +77,7 @@ function optionLabel(uuid: string): string {
 
 <style>
 #chart-switcher {
-  width: 140px;
+  width: 250px;
   color: #000000;
   appearance: none;
 }

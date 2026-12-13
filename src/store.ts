@@ -1302,6 +1302,7 @@ export const useStore = defineStore('store', {
     },
     reset() {
       this.chart = createEmptyChart()
+      this.freeformItemId = null
       this.selection = null
       this.notesPopupKey = null
       this.focusedTileId = null

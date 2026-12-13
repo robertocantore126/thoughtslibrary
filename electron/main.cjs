@@ -288,9 +288,10 @@ ipcMain.handle('print-chart-to-pdf', async (event, payload) => {
     trace.mark('pdf:rendered', { ...pdf, poster: posterInfo, renderMs: Date.now() - printStartedAt })
     console.warn(`PDF export: ${pdfBuffer.length} bytes, ${pdf.pages} pages, fonts ${pdf.hasEmbeddedFonts}, resources ${resourceState}, chart ${posterInfo}`)
 
-    const safeTitle = String(payload?.title || 'chart')
-      .replace(/[^a-z0-9]+/gi, '-')
-      .replace(/^-|-$/g, '') || 'chart'
+    const safeTitle = String(payload?.title || '')
+      .replace(/[<>:"/\\|?*\r\n\t]+/g, '-')
+      .slice(0, 120)
+      .replace(/^[\s.-]+|[\s.-]+$/g, '') || 'chart'
 
     const { canceled, filePath } = await dialog.showSaveDialog({
       defaultPath: `${safeTitle}.pdf`,

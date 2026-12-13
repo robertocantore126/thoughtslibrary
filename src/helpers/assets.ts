@@ -334,10 +334,24 @@ async function persistChartItemAssets(item: ChartItem): Promise<ChartItem> {
   })
 }
 
+// Pictures the user has been told about, so repeated saves do not nag.
+const reportedMissing = new Set<string>()
+
+function reportMissingImages(chart: Chart): void {
+  const missing = [...collectChartAssetIds(chart)].filter(id => !reportedMissing.has(id))
+  if (missing.length > 0) {
+    missing.forEach(id => reportedMissing.add(id))
+    // eslint-disable-next-line no-alert
+    globalThis.alert?.(`${missing.length} picture(s) could not be read and are not in this file.`)
+  }
+}
+
+// A picture that cannot be read keeps its reference: opened again on this
+// machine, the file may still find it.
 async function inlineChartItemAssets(item: ChartItem): Promise<ChartItem> {
   return cloneChartItem(item, {
-    coverURL: await inlineStoredImageUrl(item.coverURL),
-    attachmentURL: await inlineStoredImageUrl(item.attachmentURL),
+    coverURL: await inlineStoredImageUrl(item.coverURL) || item.coverURL,
+    attachmentURL: await inlineStoredImageUrl(item.attachmentURL) || item.attachmentURL,
   })
 }
 
@@ -569,9 +583,12 @@ export async function inlineChartAssets(chart: Chart): Promise<Chart> {
 }
 
 export async function inlineStoredChartAssets(chart: StoredChart): Promise<StoredChart> {
+  const withImages = await inlineChartAssets(chart.data)
+  reportMissingImages(withImages)
+
   return {
     ...chart,
-    data: await inlineChartFreeform(await inlineChartMindmaps(await inlineChartAssets(chart.data))),
+    data: await inlineChartFreeform(await inlineChartMindmaps(withImages)),
   }
 }
 

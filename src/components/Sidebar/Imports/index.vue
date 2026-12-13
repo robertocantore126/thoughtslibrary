@@ -81,6 +81,16 @@ async function saveChartAs() {
   }
 }
 
+async function exportChart() {
+  try {
+    await exportCurrentChart()
+  }
+  catch (error) {
+    console.error(error)
+    alert(`Failed to export chart: ${error}`)
+  }
+}
+
 // Building the document and waiting on any covers that are still remote URLs
 // takes a few seconds on a large chart, so the button says so rather than
 // looking dead. It also guards against a second export starting mid-flight.
@@ -113,7 +123,7 @@ A diagnostic trace was recorded. To save it, open the browser console and run:
   <div class="container">
     <div id="import-export">
       <button
-        @click="exportCurrentChart"
+        @click="exportChart"
       >
         <BIconArrowDownSquare />
         <span>Export chart data</span>
