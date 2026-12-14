@@ -370,6 +370,45 @@ function firstEmptyLayerOffset(chart: Chart, parentCoord: { x: number, y: number
   return null
 }
 
+/**
+ * The grid with several tiles moved together, or null when they would not fit.
+ * Nothing is ever overwritten: a tile that is in the way goes back along the
+ * move to the first cell the others left, so for one tile this is a swap.
+ */
+function coordinatesAfterMove(chart: Chart, ids: readonly string[], by: { x: number, y: number }): ChartCoordinates | null {
+  const coordinates = chart.coordinates || {}
+  if (!by.x && !by.y) {
+    return coordinates
+  }
+  const moving = new Set(ids)
+  const isLeft = (x: number, y: number) => moving.has(coordinates[coordKey(x, y)]?.id)
+  const next: ChartCoordinates = {}
+
+  for (const [key, item] of Object.entries(coordinates)) {
+    let { x, y } = parseOffset(key)
+    if (moving.has(item.id)) {
+      x += by.x
+      y += by.y
+      if (!isInBounds(x, y, chart.size)) {
+        return null
+      }
+    }
+    else {
+      while (isLeft(x - by.x, y - by.y)) {
+        x -= by.x
+        y -= by.y
+      }
+    }
+    const to = coordKey(x, y)
+    const layer = chart.relatedLayers?.[item.id]
+    if (to !== key && layer && layerLeavesBounds(layer, { x, y }, chart.size)) {
+      return null
+    }
+    next[to] = item
+  }
+  return next
+}
+
 function coordinatesFromItems(items: Array<ChartItem | null>, width: number): ChartCoordinates {
   const coordinates: ChartCoordinates = {}
 
@@ -938,6 +977,26 @@ export const useStore = defineStore('store', {
         else if (existingAtNew && this.selection.key === newKey) {
           this.selection = { kind: 'tile', key: oldKey }
         }
+      }
+    },
+    // Moves several tiles by the same number of cells, as one undo step.
+    moveTiles(ids: readonly string[], by: { x: number, y: number }) {
+      const coordinates = coordinatesAfterMove(this.chart, ids, by)
+      if (!coordinates || coordinates === this.chart.coordinates) {
+        return
+      }
+      // The selection stays on its tile, whichever way that tile went.
+      const selected = this.selection?.kind === 'tile' ? resolveItemAt(this.chart, this.selection) : null
+
+      this.recordChartChange()
+      this.chart = {
+        ...this.chart,
+        coordinates,
+        items: itemsFromCoordinates(coordinates, this.chart.size),
+      }
+
+      if (selected) {
+        this.selection = findSelectionForItem(this.chart, selected.id)
       }
     },
     selectTile(payload: { x: number, y: number }) {
@@ -1656,6 +1715,9 @@ export const useStore = defineStore('store', {
     },
     layerTileCount(state) {
       return (tileId: string): number => Object.keys(state.chart.relatedLayers?.[tileId] || {}).length
+    },
+    canMoveTiles(state) {
+      return (ids: readonly string[], by: { x: number, y: number }): boolean => !!coordinatesAfterMove(state.chart, ids, by)
     },
     canMoveTile(state) {
       return (oldIndex: number, newIndex: number): boolean => {

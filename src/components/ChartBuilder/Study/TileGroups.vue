@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type { CellGrid } from '../../../study/groups'
+import type { Box } from '../../../composables/useCellGrid'
 import type { CellArea, TileGroup } from '../../../study/types'
 import { BIconCardText } from 'bootstrap-icons-vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { styleOf, useCellGrid } from '../../../composables/useCellGrid'
+import { onChartScrollbar } from '../../../composables/useChartPan'
 import { cssZoomOf } from '../../../composables/useChartZoom'
+import { followMouse } from '../../../helpers/followMouse'
 import { useStore } from '../../../store'
 import { areaBetween, areaHas, clipArea, groupName, tileIdsIn } from '../../../study/groups'
 import { studyTiles } from '../../../study/outline'
@@ -19,40 +22,16 @@ import { useStudyStore } from '../../../study/store'
 const store = useStore()
 const study = useStudyStore()
 
-const DRAG_THRESHOLD = 5
-
 const root = ref<HTMLElement | null>(null)
-const grid = ref<CellGrid>({ columns: [], rows: [] })
+const { grid, measure, pointOf } = useCellGrid(root)
 
 // --- where the cells are ----------------------------------------------------
-
-function measure() {
-  const chart = root.value?.parentElement
-  if (!chart) {
-    return
-  }
-  const scale = cssZoomOf(chart)
-  const origin = chart.getBoundingClientRect()
-  const rows = Array.from(chart.querySelectorAll('.item-row'))
-  grid.value = {
-    columns: Array.from(rows[0]?.children ?? [], (cell) => {
-      const { left, right } = cell.getBoundingClientRect()
-      return { start: (left - origin.left) / scale, end: (right - origin.left) / scale }
-    }),
-    rows: rows.map((row) => {
-      const { top, bottom } = row.getBoundingClientRect()
-      return { start: (top - origin.top) / scale, end: (bottom - origin.top) / scale }
-    }),
-  }
-}
 
 /** Half the gap between tiles, so that two groups side by side can touch. */
 const margin = computed(() => {
   const gaps = [grid.value.columns, grid.value.rows].flatMap(cells => cells.length > 1 ? [cells[1].start - cells[0].end] : [])
   return Math.max(3, Math.min(10, ...gaps.map(gap => gap / 2)))
 })
-
-interface Box { left: number, top: number, width: number, height: number }
 
 function boxOf(area: CellArea): Box | null {
   const { columns, rows } = grid.value
@@ -69,8 +48,6 @@ function boxOf(area: CellArea): Box | null {
     height: rows[clipped.y + clipped.h - 2].end + margin.value - top,
   }
 }
-
-const styleOf = ({ left, top, width, height }: Box) => ({ left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` })
 
 const draft = ref<{ area: CellArea, groupId?: string } | null>(null)
 
@@ -132,92 +109,34 @@ watch(pointedOut, ([first], [before]) => {
 
 let stop: (() => void) | null = null
 
-function pointOf(event: MouseEvent) {
-  const chart = root.value!.parentElement!
-  const scale = cssZoomOf(chart)
-  const origin = chart.getBoundingClientRect()
-  return { x: (event.clientX - origin.left) / scale, y: (event.clientY - origin.top) / scale }
-}
-
 /** Follow the mouse from a fixed point, in chart pixels, to where it is let go. */
 function follow(event: MouseEvent, from: { x: number, y: number }, group?: TileGroup) {
-  // Also what keeps a tile from being picked up and text from being selected.
-  event.preventDefault()
   stop?.()
   measure()
-  let last = event
-  let moved = false
-
-  const update = () => {
-    const area = moved ? areaBetween(grid.value, from, pointOf(last)) : null
-    draft.value = area && { area, groupId: group?.id }
-  }
-  const onMove = (next: MouseEvent) => {
-    if (!(next.buttons & 1)) {
-      // Released outside the window, where nobody told us.
-      stop?.()
-      return
-    }
-    last = next
-    moved ||= Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) >= DRAG_THRESHOLD
-    update()
-  }
-  const onUp = (next: MouseEvent) => {
-    if (next.button !== 0) {
-      return
-    }
-    const area = draft.value?.area
-    if (moved) {
-      // The click that follows would select the tile it lands on.
-      const swallow = (click: MouseEvent) => {
-        click.preventDefault()
-        click.stopPropagation()
+  stop = followMouse(event, {
+    move(at) {
+      const area = areaBetween(grid.value, from, pointOf(at))
+      draft.value = area && { area, groupId: group?.id }
+    },
+    drop() {
+      const area = draft.value?.area
+      if (area && !group) {
+        store.addTileGroup(area)
       }
-      window.addEventListener('click', swallow, { capture: true, once: true })
-      setTimeout(() => window.removeEventListener('click', swallow, true))
-    }
-    stop?.()
-    if (area && !group) {
-      store.addTileGroup(area)
-    }
-    else if (area && group && JSON.stringify(area) !== JSON.stringify(group.area)) {
-      store.updateTileGroup(group.id, current => ({ ...current, area }))
-    }
-  }
-  const onKey = (key: KeyboardEvent) => {
-    if (key.key === 'Escape' && draft.value) {
-      key.preventDefault()
-      key.stopPropagation()
-      // Not `stop`: the button is still down, and its click must not count.
+      else if (area && group && JSON.stringify(area) !== JSON.stringify(group.area)) {
+        store.updateTileGroup(group.id, current => ({ ...current, area }))
+      }
+    },
+    clear() {
       draft.value = null
-      window.removeEventListener('mousemove', onMove, true)
-      window.removeEventListener('scroll', update, true)
-    }
-  }
-  stop = () => {
-    window.removeEventListener('mousemove', onMove, true)
-    window.removeEventListener('mouseup', onUp, true)
-    window.removeEventListener('keydown', onKey, true)
-    window.removeEventListener('scroll', update, true)
-    draft.value = null
-    stop = null
-  }
-  window.addEventListener('mousemove', onMove, true)
-  window.addEventListener('mouseup', onUp, true)
-  window.addEventListener('keydown', onKey, true)
-  window.addEventListener('scroll', update, true)
-}
-
-function onScrollbar(event: MouseEvent): boolean {
-  const viewport = event.target as HTMLElement
-  return viewport.matches('.chart-viewport')
-    && (event.offsetX >= viewport.clientWidth || event.offsetY >= viewport.clientHeight)
+    },
+  })
 }
 
 function onMousedown(event: MouseEvent) {
   const target = event.target as Element
   if (event.button === 0 && (event.ctrlKey || event.metaKey) && target.closest('.chart-viewport')
-    && !target.closest('.ff-board, .ff-menu, button, input, textarea') && !onScrollbar(event)) {
+    && !target.closest('.ff-board, .ff-menu, button, input, textarea') && !onChartScrollbar(event)) {
     follow(event, pointOf(event))
   }
 }
@@ -289,22 +208,13 @@ function isLit(group: TileGroup): boolean {
 
 // --- life -------------------------------------------------------------------
 
-// Measured from the page, so only once Vue has put the tiles in their places.
-watch(() => store.chart, measure, { flush: 'post' })
-
-let observer: ResizeObserver | null = null
-
 onMounted(() => {
-  measure()
-  observer = new ResizeObserver(measure)
-  observer.observe(root.value!.parentElement!)
   window.addEventListener('mousedown', onMousedown, true)
   window.addEventListener('contextmenu', onContextmenu)
 })
 
 onUnmounted(() => {
   stop?.()
-  observer?.disconnect()
   window.removeEventListener('mousedown', onMousedown, true)
   window.removeEventListener('contextmenu', onContextmenu)
 })
