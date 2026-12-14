@@ -7,10 +7,12 @@ import { computed } from 'vue'
 import { cssZoomOf } from '../../../composables/useChartZoom'
 import { useResolvedImageUrl } from '../../../composables/useResolvedImageUrl'
 import { useFreeformStore } from '../../../freeform/store'
+import { isIconTile, tilePicture, writtenText } from '../../../helpers/iconTiles'
 import { resolveDroppedImage } from '../../../helpers/imageDrop'
 import { isLinkDrag, readLinkSourceId, startLinkDrag } from '../../../helpers/linkDrag'
 import { useStore } from '../../../store'
 import FreeformBoard from '../Freeform/FreeformBoard.vue'
+import NotesPopup from '../NotesPopup.vue'
 
 const props = defineProps(['item', 'index', 'title', 'number'])
 
@@ -47,18 +49,11 @@ const isFocusedTile = computed(() => !!props.item && store.focusedTileId === pro
 const isDimmed = computed(() => !!store.focusedTileId && !isFocusedTile.value)
 // The board is drawn inside its tile, so that it moves and zooms with the map.
 // In the layer view the tile's copy there takes over (LayerTile).
+const isNotesHost = computed(() => !!props.item && store.notesPopupVisible && store.activeTile?.item.id === props.item.id && !store.focusedTileId)
 const isFreeformHost = computed(() => !!props.item && store.freeformItemId === props.item.id
   && !store.focusedTileId && store.freeformVisible && freeform.status === 'ready')
-const rawThoughtAttachmentUrl = computed(() => {
-  const isThoughtLike = props.item?.itemType === 'thought' || props.item?.coverURL === '/thought_tile.svg'
-  if (!isThoughtLike) {
-    return ''
-  }
-
-  return props.item.attachmentURL || ''
-})
-const itemCoverUrl = useResolvedImageUrl(() => props.item?.coverURL)
-const thoughtAttachmentUrl = useResolvedImageUrl(() => rawThoughtAttachmentUrl.value)
+const picture = computed(() => props.item ? tilePicture(props.item) : '')
+const itemCoverUrl = useResolvedImageUrl(() => picture.value)
 const normalizedRating = computed(() => {
   const raw = props.item?.rating
   if (!raw) {
@@ -145,7 +140,7 @@ function handleDragStart(ev: DragEvent) {
   if (ev.dataTransfer) {
     const dragImg = new Image()
     dragImg.classList.add('dnd-img')
-    dragImg.src = itemCoverUrl.value || props.item.coverURL
+    dragImg.src = itemCoverUrl.value || picture.value
 
     const container = document.createElement('div')
     container.classList.add('dnd-container')
@@ -269,6 +264,7 @@ function deleteItem() {
     @drop="handleDrop"
   >
     <FreeformBoard v-if="isFreeformHost" :key="freeform.doc?.id" />
+    <NotesPopup v-if="isNotesHost" />
     <!-- The cover is the drag handle and the right-click target rather than the
     whole tile, so the title below stays selectable and keeps the browser's own
     context menu for copying. Text inside a draggable element can't be selected -
@@ -294,15 +290,8 @@ function deleteItem() {
         </span>
       </div>
       <span v-if="props.item && store.tileHasLayer(props.item.id)" class="layer-indicator" aria-hidden />
-      <span v-else-if="props.item?.notes?.trim()" class="notes-indicator" aria-hidden />
+      <span v-else-if="props.item && writtenText(props.item)" class="notes-indicator" aria-hidden />
       <span v-if="props.item && store.chart.freeformNotes?.[props.item.id]" class="freeform-indicator" aria-hidden />
-      <img
-        v-if="thoughtAttachmentUrl"
-        :src="thoughtAttachmentUrl"
-        :data-stored-src="rawThoughtAttachmentUrl"
-        class="thought-attachment"
-        alt="Thought attachment"
-      >
       <button
         v-if="props.item"
         class="delete-button"
@@ -315,8 +304,9 @@ function deleteItem() {
       <img
         v-if="item"
         :src="itemCoverUrl"
-        :data-stored-src="props.item?.coverURL || ''"
+        :data-stored-src="picture"
         class="item-img"
+        :class="{ fills: props.item && isIconTile(props.item) }"
         :style="imgStyle"
       >
     </div>
@@ -349,7 +339,8 @@ function deleteItem() {
 }
 
 /* Over its neighbours and the arrows (5), under the layer view (40). */
-.item:has(> .ff-board) {
+.item:has(> .ff-board),
+.item:has(> .notes-popup) {
   z-index: 30;
 }
 
@@ -429,18 +420,10 @@ function deleteItem() {
   height: inherit;
 }
 
-.thought-attachment {
-  position: absolute;
-  bottom: 5px;
-  left: 5px;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
+.item-img.fills {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-  z-index: 3;
-  pointer-events: none;
 }
 
 .item-img:hover {

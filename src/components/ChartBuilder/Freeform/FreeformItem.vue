@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { FreeformItem, Rect } from '../../../freeform/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { flattenRuns, paintRuns, readRuns, trimRuns } from '../../../freeform/editorDom'
+import { pastedRuns } from '../../../freeform/clipboard'
+import { inkOn } from '../../../freeform/colors'
+import { paintRuns, readRuns, trimRuns } from '../../../freeform/editorDom'
 import { labelArea } from '../../../freeform/layout'
 import { isBlank } from '../../../freeform/ops'
-import { plainToRuns, runsFromHtml, runStyle } from '../../../freeform/richtext'
+import { plainToRuns, runStyle } from '../../../freeform/richtext'
 import { shapePath } from '../../../freeform/shapes'
 import { imageUrl } from '../../../freeform/storage'
 import { useFreeformStore } from '../../../freeform/store'
-import { DEFAULT_FONT_SIZE } from '../../../freeform/types'
+import { DEFAULT_FONT_SIZE, PASTE_TEXT_WIDTH } from '../../../freeform/types'
 
 const props = defineProps<{
   item: FreeformItem
@@ -19,9 +21,6 @@ const props = defineProps<{
   /** Live drag distance of a Tab child, which has no position of its own. */
   offset?: { x: number, y: number } | null
 }>()
-
-/** A note's worth of pasted text; the mindmap's own limit is for titles. */
-const PASTE_LIMIT = 100_000
 
 const store = useFreeformStore()
 
@@ -45,6 +44,8 @@ const areaStyle = computed(() => ({
   height: `${area.value.h}px`,
 }))
 
+const backdrop = computed(() => store.fillBehind(props.item))
+
 const autoWidth = computed(() => props.item.kind === 'text' && props.item.w === undefined)
 const contentStyle = computed(() => {
   const { item } = props
@@ -52,10 +53,14 @@ const contentStyle = computed(() => {
   return {
     fontSize: `${item.fontSize ?? DEFAULT_FONT_SIZE}px`,
     fontWeight: item.fontWeight,
-    color: item.color,
+    // On a fill the user chose, the paper's own ink may not be readable.
+    color: item.color ?? (backdrop.value && inkOn(backdrop.value)),
     textAlign: item.align ?? (item.kind === 'shape' ? 'center' as const : 'left' as const),
     width: autoWidth.value ? 'max-content' : `${area.value.w / stretch}px`,
-    whiteSpace: autoWidth.value ? 'pre' as const : 'pre-wrap' as const,
+    // As wide as its longest line, but only up to a comfortable reading width:
+    // a pasted paragraph is one line until something makes it wrap.
+    maxWidth: autoWidth.value ? `${Math.round(PASTE_TEXT_WIDTH * Math.max(1, (item.fontSize ?? DEFAULT_FONT_SIZE) / DEFAULT_FONT_SIZE))}px` : undefined,
+    whiteSpace: 'pre-wrap' as const,
     transform: stretch === 1 ? undefined : `scaleX(${stretch})`,
   }
 })
@@ -147,23 +152,19 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-/**
- * Pasted text keeps its emphasis and loses its colours and fonts: those were
- * chosen for another page's background and are often unreadable on this one.
- */
 function onPaste(event: ClipboardEvent) {
   event.preventDefault()
   event.stopPropagation()
   const html = event.clipboardData?.getData('text/html') ?? ''
   const plain = event.clipboardData?.getData('text/plain') ?? ''
   const runs = html
-    ? flattenRuns(runsFromHtml(html, PASTE_LIMIT)).map(({ text, bold, italic, underline, strike }) => ({ text, bold, italic, underline, strike }))
+    ? pastedRuns(html, store.backgroundOf(props.item), props.item.fontSize)
     : plainToRuns(plain.replace(/\r\n?/g, '\n'))
   if (!runs.length) {
     return
   }
-  // Built from runs, never from the pasted markup, so only text and the four
-  // marks above can reach the page.
+  // Built from runs, never from the pasted markup, so only text and
+  // known styles can reach the page.
   const built = document.createElement('div')
   paintRuns(built, runs)
   document.execCommand('insertHTML', false, built.innerHTML)

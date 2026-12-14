@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { backendBaseUrl } from '../api/config'
 import { createEmptyChart, useStore } from '../store'
 import { inlineStoredImageUrl, isLocalAssetUrl } from './assets'
+import { safeFileName, saveBlob } from './files'
 import { appendChart, getActiveChart, setActiveChart } from './localStorage'
 import {
   isBookResult,
@@ -77,9 +78,9 @@ export function createChartItem(item: Result): ChartItem {
   else if (isThoughtResult(item)) {
     return {
       id: uuidv4(),
-      title: item.title || 'Thought',
+      title: item.title || (item.type === 'diary' ? 'Diary' : 'Thought'),
       coverURL: item.imageURL,
-      itemType: 'thought',
+      itemType: item.type,
       attachmentURL: item.attachmentURL,
     }
   }
@@ -153,24 +154,11 @@ export async function downloadChart(): Promise<void> {
     })
 
     const blob = await new Promise(resolve => result.toBlob(resolve)) as Blob
-    const url = URL.createObjectURL(blob)
-    saveChartImage(url)
+    saveBlob(blob, `${safeFileName(store.chart.title)}.png`)
   }
   finally {
     restoreChartImages()
   }
-}
-
-// Saves the chart as an image
-function saveChartImage(url: string): void {
-  const link = document.createElement('a')
-  link.download = 'chart.png'
-  link.href = url
-  link.rel = 'noopener'
-  link.target = '_self'
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
 }
 
 async function waitForImageLoad(img: HTMLImageElement) {

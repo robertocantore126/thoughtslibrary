@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { v4 as uuidv4 } from 'uuid'
 import { createDoc } from './freeform/ops'
 import { writeDoc } from './freeform/storage'
+import { isIconTile, TILE_ICONS, writeDiaryPage } from './helpers/iconTiles'
 import { keepStudyResults, nextGroupColor, normalizeGroups } from './study/groups'
 import {
   BackgroundTypes,
@@ -47,7 +48,7 @@ export interface State {
 
 export const MAX_CHART_DIMENSION = 60
 export const MAX_CHART_ITEMS = MAX_CHART_DIMENSION * MAX_CHART_DIMENSION
-const THOUGHT_ICON_URL = '/thought_tile.svg'
+const THOUGHT_ICON_URL = TILE_ICONS.thought
 const LEGACY_NOTES_ICON_URL = '/notes_tile.svg'
 const DEFAULT_CHART_SIZE: ChartSize = {
   x: 5,
@@ -430,6 +431,15 @@ function mergeLegacyNotesIntoCoordinates(coordinates: ChartCoordinates, tileNote
 function normalizeChartItem(item: ChartItem): ChartItem {
   const withId = item.id ? item : { ...item, id: uuidv4() }
 
+  if (withId.itemType === 'diary') {
+    return {
+      ...withId,
+      coverURL: TILE_ICONS.diary,
+      // From a file: anything that is not a list of pages would break the tile.
+      diary: Array.isArray(withId.diary) ? withId.diary.filter(page => typeof page?.text === 'string') : [],
+    }
+  }
+
   if (withId.itemType === 'thought') {
     return {
       ...withId,
@@ -453,6 +463,39 @@ function normalizeChartItem(item: ChartItem): ChartItem {
   }
 
   return withId
+}
+
+/** A click on the tile goes straight to what is written on it. */
+function opensNote(item: ChartItem): boolean {
+  return item.itemType === 'diary' || !!item.notes?.trim()
+}
+
+/**
+ * An older chart with the notes and diaries as they are now. Undoing a move
+ * must not also take back what was written since: writing has its own undo.
+ */
+function keepWriting(previous: Chart, current: Chart): Chart {
+  const now = new Map<string, ChartItem>()
+  for (const tiles of [current.coordinates ?? {}, ...Object.values(current.relatedLayers ?? {})]) {
+    Object.values(tiles).forEach(item => now.set(item.id, item))
+  }
+  const restore = (tiles: Record<string, ChartItem>) => Object.fromEntries(Object.entries(tiles).map(([key, item]) => {
+    const latest = now.get(item.id)
+    if (!latest || (latest.notes === item.notes && latest.diary === item.diary)) {
+      return [key, item]
+    }
+    const { notes: _notes, diary: _diary, ...rest } = item
+    return [key, { ...rest, ...(latest.notes ? { notes: latest.notes } : {}), ...(latest.diary ? { diary: latest.diary } : {}) }]
+  }))
+  const coordinates = restore(previous.coordinates ?? {})
+  return {
+    ...previous,
+    coordinates,
+    items: itemsFromCoordinates(coordinates, previous.size),
+    ...(previous.relatedLayers
+      ? { relatedLayers: Object.fromEntries(Object.entries(previous.relatedLayers).map(([id, layer]) => [id, restore(layer)])) }
+      : {}),
+  }
 }
 
 function normalizeCoordinates(coordinates: ChartCoordinates): ChartCoordinates {
@@ -671,7 +714,7 @@ export const useStore = defineStore('store', {
       const freeformNotes = { ...previous.freeformNotes, ...this.chart.freeformNotes }
       const groups = keepStudyResults(previous.groups, this.chart.groups)
       this.chart = {
-        ...previous,
+        ...keepWriting(previous, this.chart),
         ...(Object.keys(freeformNotes).length > 0 ? { freeformNotes } : {}),
         ...(groups ? { groups } : {}),
       }
@@ -716,10 +759,9 @@ export const useStore = defineStore('store', {
         this.chart = applyItemUpdate(this.chart, selection, () => normalizeChartItem({ ...dropped, ...own }))
         return
       }
-      const isThought = (item: ChartItem) => item.itemType === 'thought' || item.coverURL === THOUGHT_ICON_URL
-      // The cover of a thought is its icon: the picture is the one attached.
-      const url = isThought(dropped) ? dropped.attachmentURL : dropped.coverURL
-      const field = isThought(current) ? 'attachmentURL' : 'coverURL'
+      // Another icon is not a picture to take.
+      const url = isIconTile(dropped) ? dropped.attachmentURL : dropped.coverURL
+      const field = isIconTile(current) ? 'attachmentURL' : 'coverURL'
       if (!url || url === current[field]) {
         return
       }
@@ -902,7 +944,7 @@ export const useStore = defineStore('store', {
       const key = coordKey(payload.x, payload.y)
       const item = this.chart.coordinates?.[key]
       this.selection = item ? { kind: 'tile', key } : null
-      this.notesPopupKey = item && item.notes?.trim() ? { kind: 'tile', key } : null
+      this.notesPopupKey = item && opensNote(item) ? { kind: 'tile', key } : null
       this.freeformItemId = item && !this.notesPopupKey && this.chart.freeformNotes?.[item.id] ? item.id : null
     },
     markChartSaved() {
@@ -992,6 +1034,16 @@ export const useStore = defineStore('store', {
         }
       })
     },
+    writeActiveDiaryPage(index: number, text: string) {
+      const item = this.activeTile?.item
+      if (!this.selection || item?.itemType !== 'diary' || (item.diary?.[index]?.text ?? '') === text) {
+        return
+      }
+      this.chart = applyItemUpdate(this.chart, this.selection, current => ({
+        ...current,
+        diary: writeDiaryPage(current.diary, index, text),
+      }))
+    },
     setActiveTileTitle(title: string) {
       const selection = this.selection
       if (!selection) {
@@ -1074,8 +1126,7 @@ export const useStore = defineStore('store', {
       }
 
       const activeItem = resolveItemAt(this.chart, selection)
-      const isThoughtLikeItem = activeItem && (activeItem.itemType === 'thought' || activeItem.coverURL === THOUGHT_ICON_URL)
-      if (!isThoughtLikeItem) {
+      if (!activeItem || !isIconTile(activeItem)) {
         return
       }
 
@@ -1251,6 +1302,7 @@ export const useStore = defineStore('store', {
     },
     reset() {
       this.chart = createEmptyChart()
+      this.freeformItemId = null
       this.selection = null
       this.notesPopupKey = null
       this.focusedTileId = null
@@ -1397,7 +1449,7 @@ export const useStore = defineStore('store', {
     selectLayerTile(p: { parentId: string, offset: string }) {
       const item = this.chart.relatedLayers?.[p.parentId]?.[p.offset]
       this.selection = item ? { kind: 'layer', parentId: p.parentId, offset: p.offset } : null
-      this.notesPopupKey = item && item.notes?.trim() ? { kind: 'layer', parentId: p.parentId, offset: p.offset } : null
+      this.notesPopupKey = item && opensNote(item) ? { kind: 'layer', parentId: p.parentId, offset: p.offset } : null
       this.freeformItemId = item && !this.notesPopupKey && this.chart.freeformNotes?.[item.id] ? item.id : null
     },
     // Fills the focused layer's first empty in-bounds cell when focus mode is
@@ -1532,8 +1584,7 @@ export const useStore = defineStore('store', {
     },
     activeTileAttachment(_state): string {
       const active = this.activeTile
-      const isThoughtLikeItem = active && (active.item.itemType === 'thought' || active.item.coverURL === THOUGHT_ICON_URL)
-      if (!isThoughtLikeItem) {
+      if (!active || !isIconTile(active.item)) {
         return ''
       }
 

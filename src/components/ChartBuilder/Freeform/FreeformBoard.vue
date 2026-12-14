@@ -2,9 +2,9 @@
 import type { FreeformClip } from '../../../freeform/ops'
 import type { Anchor, ArrowEnd, FreeformArrow, FreeformItem, Pt, Rect } from '../../../freeform/types'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { panChart, reserveChartRoom } from '../../../composables/useChartPan'
-import { cssZoomOf, useChartZoom } from '../../../composables/useChartZoom'
-import { flattenRuns } from '../../../freeform/editorDom'
+import { panFromLayer, reserveChartRoom } from '../../../composables/useChartPan'
+import { useChartZoom } from '../../../composables/useChartZoom'
+import { itemsToHtml, pastedRuns } from '../../../freeform/clipboard'
 import {
   type CanvasCorner,
   itemSize,
@@ -17,7 +17,7 @@ import {
   tileRect,
 } from '../../../freeform/layout'
 import { dropBefore, freeTransform, moveInTree, moveItems, setContainer, updateArrows, updateItems, withDependents } from '../../../freeform/ops'
-import { plainToRuns, runsFromHtml } from '../../../freeform/richtext'
+import { plainToRuns } from '../../../freeform/richtext'
 import { anchorAt, anchorPoint, type ArrowRoute, arrowRoute, headPath } from '../../../freeform/routing'
 import { type InsertKind, useFreeformStore } from '../../../freeform/store'
 import { CANVAS_MIN_H, CANVAS_MIN_W, DEFAULT_ARROW_WIDTH, GRID, MIN_ITEM_SIZE, TILE_SIZE } from '../../../freeform/types'
@@ -558,6 +558,12 @@ function openInsertMenu() {
   insertMenu.value = { view: { x: within.x + within.w / 2 - 150, y: within.y }, within, at: freeSpot() }
 }
 
+function closeContextMenu() {
+  contextMenu.value = null
+  // The colour wheel may have had the focus, and the shortcuts need it here.
+  root.value?.focus({ preventScroll: true })
+}
+
 function onContextmenu(event: MouseEvent) {
   const el = event.target as HTMLElement
   if (el.closest('[contenteditable]')) {
@@ -688,6 +694,10 @@ function onCopy(event: ClipboardEvent) {
   event.preventDefault()
   event.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip))
   event.clipboardData.setData('text/plain', clip.items.map(item => item.runs.map(run => run.text).join('')).filter(Boolean).join('\n\n'))
+  const html = itemsToHtml(clip.items)
+  if (html) {
+    event.clipboardData.setData('text/html', html)
+  }
 }
 
 function onCut(event: ClipboardEvent) {
@@ -700,7 +710,7 @@ function onCut(event: ClipboardEvent) {
 function pasteText(data: DataTransfer, at: Pt) {
   const html = data.getData('text/html')
   const runs = html
-    ? flattenRuns(runsFromHtml(html, 100_000)).map(({ text, bold, italic, underline, strike }) => ({ text, bold, italic, underline, strike }))
+    ? pastedRuns(html, store.backgroundAt(at))
     : plainToRuns(data.getData('text/plain').replace(/\r\n?/g, '\n'))
   store.insertTextBlock(runs, at)
 }
@@ -775,19 +785,9 @@ function onDrop(event: DragEvent) {
 
 /** Make the chart scroll far enough to reach every edge of the paper. */
 function updateRoom() {
-  const chart = document.querySelector('#chart')
-  if (!root.value || !chart) {
-    return
+  if (root.value) {
+    reserveChartRoom(root.value)
   }
-  const paper = root.value.getBoundingClientRect()
-  const grid = chart.getBoundingClientRect()
-  const scale = cssZoomOf(chart)
-  reserveChartRoom({
-    left: (grid.left - paper.left) / scale,
-    top: (grid.top - paper.top) / scale,
-    right: (paper.right - grid.right) / scale,
-    bottom: (paper.bottom - grid.bottom) / scale,
-  })
 }
 
 /** Bring the paper into view, or its tile when the paper is larger than that. */
@@ -810,15 +810,10 @@ function reveal() {
   })
 }
 
-/** In the layer view the board is not inside what scrolls, so it says so itself. */
 function onWheel(event: WheelEvent) {
-  if (event.ctrlKey || event.metaKey || !root.value?.closest('.focus-overlay') || (event.target as HTMLElement).closest('.ff-menu')) {
-    return
+  if (!(event.target as HTMLElement).closest('.ff-menu')) {
+    panFromLayer(event)
   }
-  event.preventDefault()
-  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 800 : 1
-  const sideways = event.shiftKey && !event.deltaX
-  panChart((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit)
 }
 
 const tools = { openInsertMenu, addFiles: (files: File[]) => void store.insertPictures(files, freeSpot()) }
@@ -1029,7 +1024,7 @@ const targetAnchor = computed(() => draftArrow.value && targetId.value ? outer(t
     </p>
 
     <FreeformInsertMenu v-if="insertMenu" :at="insertMenu.view" :within="insertMenu.within" @pick="onInsert" />
-    <FreeformContextMenu v-if="contextMenu" :at="contextMenu.view" :within="contextMenu.within" @done="contextMenu = null" />
+    <FreeformContextMenu v-if="contextMenu" :at="contextMenu.view" :within="contextMenu.within" @done="closeContextMenu" />
   </div>
 </template>
 

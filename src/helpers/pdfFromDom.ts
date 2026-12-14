@@ -52,6 +52,8 @@ interface ImageItem extends Painted {
   y: number
   width: number
   height: number
+  /** The picture fills the box and is cut to it, instead of being stretched. */
+  crop: boolean
   element: HTMLImageElement
 }
 
@@ -378,6 +380,7 @@ function collectItems(
           y: rect.top - origin.y,
           width: rect.width,
           height: rect.height,
+          crop: view.getComputedStyle(element).objectFit === 'cover',
           element,
           layer,
           order: order++,
@@ -539,7 +542,26 @@ function drawItems(doc: jsPDF, items: DrawItem[], offsetX: number, offsetY: numb
         continue
       }
       try {
-        doc.addImage(encoded.data, encoded.format, x, y, item.width * PT_PER_PX, item.height * PT_PER_PX, undefined, 'FAST')
+        const width = item.width * PT_PER_PX
+        const height = item.height * PT_PER_PX
+        if (item.crop) {
+          const { naturalWidth, naturalHeight } = item.element
+          const fit = Math.max(width / naturalWidth, height / naturalHeight)
+          const [w, h] = [naturalWidth * fit, naturalHeight * fit]
+          doc.saveGraphicsState()
+          doc.rect(x, y, width, height, null)
+          doc.clip()
+          doc.discardPath()
+          try {
+            doc.addImage(encoded.data, encoded.format, x + (width - w) / 2, y + (height - h) / 2, w, h, undefined, 'FAST')
+          }
+          finally {
+            doc.restoreGraphicsState()
+          }
+        }
+        else {
+          doc.addImage(encoded.data, encoded.format, x, y, width, height, undefined, 'FAST')
+        }
       }
       catch {
         // A single unreadable cover is not worth failing the export over.

@@ -3,11 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useResolvedImageUrl } from '../composables/useResolvedImageUrl'
 import { useFreeformStore } from '../freeform/store'
 import { storeLocalImage } from '../helpers/assets'
+import { isIconTile, tilePicture } from '../helpers/iconTiles'
 import { useStore } from '../store'
 
 const store = useStore()
 const freeform = useFreeformStore()
-const THOUGHT_ICON_URL = '/thought_tile.svg'
 
 const titledItems = computed(() =>
   store.items
@@ -19,7 +19,8 @@ const titledItems = computed(() =>
 )
 
 const activeTile = computed(() => store.activeTile)
-const isThoughtTile = computed(() => activeTile.value?.item.itemType === 'thought' || activeTile.value?.item.coverURL === THOUGHT_ICON_URL)
+const hasIcon = computed(() => !!activeTile.value && isIconTile(activeTile.value.item))
+const isDiary = computed(() => activeTile.value?.item.itemType === 'diary')
 
 const activeTileNote = computed({
   get: () => store.activeTileNote,
@@ -35,7 +36,7 @@ const activeTileAttachment = computed({
   get: () => store.activeTileAttachment,
   set: (value: string) => store.setActiveTileAttachment(value),
 })
-const activeTileCoverUrl = useResolvedImageUrl(() => activeTile.value?.item.coverURL)
+const activeTileCoverUrl = useResolvedImageUrl(() => activeTile.value && tilePicture(activeTile.value.item))
 
 const hasActiveNote = computed(() => !!store.activeTileNote.trim())
 const activeTileLinks = computed(() => store.activeTileLinks)
@@ -193,14 +194,14 @@ onUnmounted(() => {
         <img :src="activeTileCoverUrl" :alt="activeTile.item.title">
         <label class="field-label" for="tileTitle">Title</label>
         <input id="tileTitle" :value="activeTile.item.title" class="field-input" type="text" placeholder="Item title" @input="updateTitle">
-        <label v-if="!isThoughtTile" class="field-label" for="tileCreator">Creator (optional)</label>
-        <input v-if="!isThoughtTile" id="tileCreator" :value="activeTile.item.creator || ''" class="field-input" type="text" placeholder="Artist / Author / Director" @input="updateCreator">
+        <label v-if="!hasIcon" class="field-label" for="tileCreator">Creator (optional)</label>
+        <input v-if="!hasIcon" id="tileCreator" :value="activeTile.item.creator || ''" class="field-input" type="text" placeholder="Artist / Author / Director" @input="updateCreator">
         <p class="selected-coords">
           Tile: ({{ activeTile.x }}, {{ activeTile.y }})
         </p>
       </div>
-      <template v-if="isThoughtTile">
-        <label class="notes-label" for="tileAttachment">Attachment image URL</label>
+      <template v-if="hasIcon">
+        <label class="notes-label" for="tileAttachment">Picture (or drop one on the tile)</label>
         <input id="tileAttachment" v-model="activeTileAttachment" class="field-input" type="text" placeholder="https://example.com/image.jpg">
         <div class="attachment-actions">
           <input
@@ -210,11 +211,14 @@ onUnmounted(() => {
             @change="onAttachmentFilePicked"
           >
           <button class="clear-attachment" type="button" @click="clearAttachment">
-            Clear attachment
+            Remove picture
           </button>
         </div>
       </template>
-      <div class="notes-card">
+      <button v-if="isDiary" type="button" class="open-diary" @click="store.openNotesPopup">
+        Open diary
+      </button>
+      <div v-if="!isDiary" class="notes-card">
         <div class="has-notes-row">
           <span class="notes-label">Has notes?</span>
           <div class="segmented-control" role="group" aria-label="Has notes">
@@ -237,7 +241,7 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
-      <div class="notes-card freeform-card">
+      <div v-if="!isDiary" class="notes-card freeform-card">
         <div class="has-notes-row">
           <span class="notes-label">Has freeform note?</span>
           <div class="segmented-control" role="group" aria-label="Has freeform note">
@@ -383,6 +387,7 @@ h2 {
 
 .attachment-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
   align-items: center;
@@ -400,6 +405,18 @@ h2 {
 .clear-attachment:hover {
   cursor: pointer;
   border-color: #666666;
+}
+
+.open-diary {
+  width: 100%;
+  margin: 12px 0;
+  padding: 9px;
+  border: 1px solid #f0bd62;
+  border-radius: 8px;
+  background: rgba(240, 189, 98, 0.14);
+  color: #f0bd62;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .notes-label {

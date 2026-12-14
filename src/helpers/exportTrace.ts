@@ -16,6 +16,7 @@
 //            `window.__savePdfExportTrace()` to download it.
 
 import type { Chart, ChartItem } from '../types'
+import { writtenText } from './iconTiles'
 
 export interface TraceEvent {
   stage: string
@@ -122,8 +123,8 @@ export function summariseChart(chart: Chart): Record<string, unknown> {
     remoteHosts,
     distinctCovers: new Set(all.map(item => item.coverURL).filter(Boolean)).size,
     attachments: all.filter(item => item.attachmentURL).length,
-    itemsWithNotes: all.filter(item => item.notes?.trim()).length,
-    noteCharacters: all.reduce((total, item) => total + (item.notes?.length || 0), 0),
+    itemsWithNotes: all.filter(item => writtenText(item)).length,
+    noteCharacters: all.reduce((total, item) => total + writtenText(item).length, 0),
     font: chart.font,
     backgroundType: chart.backgroundType,
     backgroundKind: urlKind(chart.backgroundUrl),

@@ -8,6 +8,24 @@ const turndown = new TurndownService({
   codeBlockStyle: 'fenced',
   emDelimiter: '*',
   strongDelimiter: '**',
+  // Markdown drops empty lines, so one the user left is written as a space
+  // that does not collapse.
+  blankReplacement: (_content, node) => /^(?:P|DIV|H[1-6])$/.test(node.nodeName)
+    ? '\n\n&nbsp;\n\n'
+    : (node as HTMLElement & { isBlock?: boolean }).isBlock ? '\n\n' : '',
+})
+
+// The same for the line an editor leaves: a paragraph holding only its <br>.
+turndown.addRule('emptyLine', {
+  filter: node => /^(?:P|DIV|H[1-6])$/.test(node.nodeName)
+    && !node.textContent?.trim()
+    && !node.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, hr, img'),
+  replacement: () => '\n\n&nbsp;\n\n',
+})
+
+turndown.addRule('lineBreak', {
+  filter: 'br',
+  replacement: (_content, node) => node.previousSibling?.nodeName === 'BR' ? '&nbsp;  \n' : '  \n',
 })
 
 // Preserve inline formatting that Markdown has no syntax for (underline, text
@@ -78,5 +96,11 @@ export function renderMarkdown(markdown: string): string {
  * so notes keep being stored as plain Markdown strings.
  */
 export function htmlToMarkdown(html: string): string {
-  return turndown.turndown(html)
+  const markdown = turndown.turndown(html)
+    // Leading spaces would otherwise be trimmed. One at the end of a line is
+    // only where the caret was.
+    .replace(/^[ \u00A0]*\u00A0[ \u00A0]*/gm, spaces => '&nbsp;'.repeat(spaces.length))
+    .replace(/\u00A0+$/gm, '')
+
+  return markdown.replace(/&nbsp;/g, '').trim() ? markdown : ''
 }

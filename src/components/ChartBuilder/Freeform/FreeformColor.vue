@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { addRecentColor } from '../../../freeform/colors'
 
 defineProps<{ label: string, value?: string, disabled?: boolean }>()
 const emit = defineEmits<{ pick: [color: string | undefined] }>()
@@ -11,6 +12,9 @@ const open = ref(false)
 
 function pick(color: string | undefined) {
   emit('pick', color)
+  if (color) {
+    addRecentColor(color)
+  }
   open.value = false
 }
 

@@ -55,7 +55,7 @@ export function isCustomResult(item: Result): item is CustomResult {
 }
 
 export function isThoughtResult(item: Result): item is ThoughtResult {
-  if ((item as ThoughtResult).type === 'thought') {
+  if (['thought', 'diary'].includes((item as ThoughtResult).type)) {
     return true
   }
   else {

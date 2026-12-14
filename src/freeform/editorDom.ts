@@ -142,17 +142,3 @@ export function trimRuns(runs: readonly TextRun[]): TextRun[] {
   }
   return out
 }
-
-/**
- * Pasted runs with their paragraph markers turned into plain characters, the
- * only form the editor above keeps.
- */
-export function flattenRuns(runs: readonly TextRun[]): TextRun[] {
-  return runs.map(({ paraGap: _gap, listIndent, blockBackground: _background, blockPadding: _padding, ...run }) => {
-    if (!listIndent) {
-      return run
-    }
-    const breaks = /^\n*/.exec(run.text)![0]
-    return { ...run, text: `${breaks}${'  '.repeat(listIndent - 1)}• ${run.text.slice(breaks.length)}` }
-  })
-}

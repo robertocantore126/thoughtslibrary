@@ -26,6 +26,37 @@ export const INLINE_ASSET_BUDGET: ImageBudget = {
   maxBytes: 180 * 1024,
 }
 
+// The title as a file name: only what Windows refuses is replaced, so accents
+// and other alphabets survive.
+export function safeFileName(title: string | undefined, fallback = 'chart'): string {
+  const name = (title || '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[<>:"/\\|?*\u0000-\u001F]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .slice(0, 120)
+    .replace(/^[\s.-]+|[\s.-]+$/g, '')
+
+  return /^(?:con|prn|aux|nul|com\d|lpt\d)?$/i.test(name) ? fallback : name
+}
+
+/** A chart file's name without its folder and extension. */
+export function chartNameFromFile(path: string): string {
+  return path.replace(/^.*[\\/]/, '').replace(/\.topster$/i, '').trim()
+}
+
+export function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
 export function readBlobAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -110,6 +141,12 @@ export async function optimizeImageBlob(file: Blob, budget: ImageBudget = STORED
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d')
     if (!ctx) {
+      return file
+    }
+
+    // Already what this function produces. Encoding it again would cost a little
+    // quality each time a saved chart is opened.
+    if (type === 'image/webp' && file.size <= MAX_OUTPUT_BYTES && Math.max(img.width, img.height) <= MAX_IMAGE_DIMENSION) {
       return file
     }
 

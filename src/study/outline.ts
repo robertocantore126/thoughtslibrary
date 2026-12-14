@@ -2,6 +2,7 @@ import type { FreeformDoc, FreeformItem } from '../freeform/types'
 import type { Chart, ChartItem } from '../types'
 import type { TileGroup } from './types'
 import { runsToPlain } from '../freeform/richtext'
+import { writtenText } from '../helpers/iconTiles'
 import { groupName, tileIdsIn } from './groups'
 
 /**
@@ -71,8 +72,9 @@ export function studyOutline(chart: Chart, group: TileGroup, boards: ReadonlyMap
   const tile = (item: ChartItem, depth: number) => {
     const title = [titles.get(item.id), item.creator?.trim()].filter(Boolean).join(' — ')
     lines.push(quiz ? `${'  '.repeat(depth)}[topic ${JSON.stringify(item.id)}] ${JSON.stringify(title)}` : `${'  '.repeat(depth)}${title}`)
-    if (item.notes?.trim()) {
-      write(depth + 1, 'note', item.notes.trim())
+    const note = writtenText(item).replace(/&nbsp;/g, ' ')
+    if (note) {
+      write(depth + 1, 'note', note)
     }
     const board = boards.get(item.id)
     if (board) {

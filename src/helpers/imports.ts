@@ -9,6 +9,7 @@ import { collectChartExportAssets, inlineStoredChartAssets, persistChartAssets }
 import { forceRefresh } from './chart'
 import { type ExportTrace, startExportTrace, summariseChart } from './exportTrace'
 import { ensureWritePermission, getRememberedFileHandle, rememberFileHandle, type StoredFileHandle } from './fileHandles'
+import { chartNameFromFile, safeFileName, saveBlob } from './files'
 import { appendChart, findByUuid, getActiveChart, getActiveChartUuid, getRememberedChartFilePath, migrateChart, rememberChartFilePath, setActiveChart, updateStoredChart } from './localStorage'
 import { renderMarkdown } from './markdown'
 import { renderFrameToPdf } from './pdfFromDom'
@@ -51,13 +52,6 @@ function getWindowApi() {
   }).electronAPI
 }
 
-function normalizeChartTitle(title: string) {
-  return (title || 'chart')
-    .trim()
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/(^-|-$)/g, '') || 'chart'
-}
-
 function asBuffer(data: Uint8Array) {
   return new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
 }
@@ -82,21 +76,6 @@ async function zlib(data: Uint8Array) {
   }).pipeThrough(new CompressionStream('deflate') as never)
 
   return new Uint8Array(await new Response(stream as ReadableStream<Uint8Array>).arrayBuffer())
-}
-
-function downloadChartData(data: string, title: string, timestamp: number) {
-  const blob = new Blob([data])
-
-  const blobUrl = URL.createObjectURL(blob)
-
-  const link = document.createElement('a')
-
-  link.href = blobUrl
-  link.download = `${title || `Untitled ${timestamp}`}.topster`
-  document.body.appendChild(link)
-
-  link.click()
-  link.remove()
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -125,20 +104,25 @@ function base64ToBytes(text: string): Uint8Array {
   return Uint8Array.from(decoded, char => char.charCodeAt(0))
 }
 
-export async function exportCurrentChart() {
+/** What the chart is called: its title, or else the file it lives in. */
+function activeChartName(): string {
+  return useStore().chart.title?.trim() || getActiveChart()?.fileName || ''
+}
+
+async function packActiveChart(): Promise<{ content: string, title: string }> {
+  // Read together with the chart: both may be edited while it is being packed.
+  const title = activeChartName()
   const uuid = getActiveChartUuid()
   const activeChart = await inlineStoredChartAssets(getActiveChartForOutput())
+  const exportObj: StoredCharts = { [uuid]: activeChart }
+  const zlibbed = await zlib(new TextEncoder().encode(JSON.stringify(exportObj)))
 
-  const exportObj: StoredCharts = {
-    [uuid]: activeChart,
-  }
+  return { content: bytesToBase64(zlibbed), title }
+}
 
-  const str = JSON.stringify(exportObj)
-  const arr = new TextEncoder().encode(str)
-  const zlibbed = await zlib(arr)
-  const compressed = bytesToBase64(zlibbed)
-
-  downloadChartData(compressed, exportObj[uuid].data.title, exportObj[uuid].timestamp)
+export async function exportCurrentChart() {
+  const { content, title } = await packActiveChart()
+  saveBlob(new Blob([content]), `${safeFileName(title)}.topster`)
 }
 
 function sanitizePdfText(value: string | undefined) {
@@ -264,7 +248,7 @@ async function renderChartPdfInBrowser(
       onProgress: (stage, data) => trace.mark(stage, data),
     })
 
-    saveBlob(rendered.blob, `${normalizeChartTitle(chartTitle)}.pdf`)
+    saveBlob(rendered.blob, `${safeFileName(chartTitle)}.pdf`)
 
     return {
       pages: rendered.pages,
@@ -278,19 +262,6 @@ async function renderChartPdfInBrowser(
   finally {
     frame.remove()
   }
-}
-
-function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-
-  setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
 export async function exportCurrentChartToPdf() {
@@ -460,7 +431,7 @@ async function assertNoSaveConflict(uuid: string, filePath: string): Promise<boo
     return true
   }
 
-  assertFileHoldsChart(result.content, uuid, filePath)
+  await assertFileHoldsChart(result.content, uuid, filePath)
   return true
 }
 
@@ -525,7 +496,47 @@ export async function saveCurrentChartAs(): Promise<string | null> {
   return saveChartToFile({ mode: 'save-as' })
 }
 
-async function saveChartToFile({ mode }: { mode: SaveChartMode }): Promise<string | null> {
+// Saves run one at a time. One asked for while another is still writing follows
+// it, since it may carry newer edits; a canceled dialog cancels both.
+let saveInFlight: Promise<string | null> | null = null
+let saveQueued = false
+
+async function saveChartToFile(options: { mode: SaveChartMode }): Promise<string | null> {
+  if (saveInFlight) {
+    if (saveQueued) {
+      return saveInFlight
+    }
+    saveQueued = true
+    try {
+      if (await saveInFlight === null) {
+        return null
+      }
+    }
+    finally {
+      saveQueued = false
+    }
+  }
+
+  const running = writeChartToFile(options)
+  saveInFlight = running
+  try {
+    return await running
+  }
+  finally {
+    if (saveInFlight === running) {
+      saveInFlight = null
+    }
+  }
+}
+
+interface PickerWindow {
+  showSaveFilePicker?: (options: {
+    suggestedName?: string
+    types?: Array<{ description: string, accept: Record<string, string[]> }>
+  }) => Promise<StoredFileHandle>
+}
+
+async function writeChartToFile({ mode }: { mode: SaveChartMode }): Promise<string | null> {
   // The Ctrl+S hotkey lives on window, outside the gate that keeps the app
   // unrendered until the initial load finishes, so it can fire while the store
   // still holds the blank default chart. Writing that through would overwrite
@@ -538,10 +549,10 @@ async function saveChartToFile({ mode }: { mode: SaveChartMode }): Promise<strin
   const uuid = getActiveChartUuid()
 
   // Resolve the browser write target FIRST, before the asset inlining and
-  // compression below. Reusing a stored handle can require requestPermission,
-  // which only works while the page holds transient user activation - and the
-  // Ctrl+S keypress that granted it expires in a few seconds, which that work
-  // can easily outlast on a chart with many images.
+  // compression below. Both the picker and requestPermission only work while
+  // the page holds transient user activation - and the Ctrl+S keypress that
+  // granted it expires in a few seconds, which that work can easily outlast on
+  // a chart with many images.
   let writeHandle: StoredFileHandle | null = null
   if (mode === 'save' && !getWindowApi()?.saveChartFile) {
     const stored = await getRememberedFileHandle(uuid)
@@ -555,16 +566,30 @@ async function saveChartToFile({ mode }: { mode: SaveChartMode }): Promise<strin
     }
   }
 
-  const activeChart = await inlineStoredChartAssets(getActiveChartForOutput())
-
-  const exportObj: StoredCharts = {
-    [uuid]: activeChart,
+  const picker = window as unknown as PickerWindow
+  let pickedHandle: StoredFileHandle | null = null
+  if (!writeHandle && !getWindowApi()?.saveChartFile && typeof picker.showSaveFilePicker === 'function') {
+    try {
+      pickedHandle = await picker.showSaveFilePicker({
+        suggestedName: `${safeFileName(activeChartName())}.topster`,
+        types: [{
+          description: 'Topster files',
+          accept: {
+            'text/plain': ['.topster'],
+          },
+        }],
+      })
+    }
+    catch (error) {
+      // Closing the dialog is a decision, not a failure.
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return null
+      }
+      throw error
+    }
   }
 
-  const str = JSON.stringify(exportObj)
-  const arr = new TextEncoder().encode(str)
-  const zlibbed = await zlib(arr)
-  const compressed = bytesToBase64(zlibbed)
+  const { content: compressed, title } = await packActiveChart()
 
   // Only a plain "save" may reuse this chart's own remembered path. "Save As"
   // always goes through the dialog, and the main process is told which mode
@@ -590,59 +615,29 @@ async function saveChartToFile({ mode }: { mode: SaveChartMode }): Promise<strin
     if (api?.saveChartFile) {
       return api.saveChartFile({
         filePath,
-        suggestedName: `${normalizeChartTitle(activeChart.data.title)}.topster`,
+        suggestedName: `${safeFileName(title)}.topster`,
         content: compressed,
         mode,
       })
     }
 
-    const windowWithPicker = window as Window & typeof globalThis & {
-      showSaveFilePicker?: (options: {
-        suggestedName?: string
-        types?: Array<{
-          description: string
-          accept: Record<string, string[]>
-        }>
-      }) => Promise<{
-        name: string
-        createWritable: () => Promise<{
-          write: (data: string) => Promise<void>
-          close: () => Promise<void>
-        }>
-      }>
-    }
-
-    // Browser write-through: reuse the handle this chart was last saved with,
-    // so a plain "save" never reopens the picker. Resolved above, while the
-    // save gesture's user activation was still valid.
-    if (writeHandle) {
-      const writable = await writeHandle.createWritable()
-      await writable.write(compressed)
-      await writable.close()
-      savedViaHandle = true
-      return { success: true, filePath: writeHandle.name }
-    }
-
-    if (typeof windowWithPicker.showSaveFilePicker === 'function') {
-      const handle = await windowWithPicker.showSaveFilePicker({
-        suggestedName: `${normalizeChartTitle(activeChart.data.title)}.topster`,
-        types: [{
-          description: 'Topster files',
-          accept: {
-            'text/plain': ['.topster'],
-          },
-        }],
-      })
+    const handle = writeHandle ?? pickedHandle
+    if (handle) {
       const writable = await handle.createWritable()
       await writable.write(compressed)
       await writable.close()
-      // Keep the handle so the next plain save writes straight through.
-      await rememberFileHandle(uuid, handle as unknown as StoredFileHandle)
+      if (pickedHandle) {
+        // Keep the handle so the next plain save writes straight through.
+        await rememberFileHandle(uuid, pickedHandle)
+      }
       savedViaHandle = true
       return { success: true, filePath: handle.name }
     }
 
-    return { success: false, error: 'File save API unavailable in this context' }
+    // No way to write to a chosen file in this browser: a download is the save.
+    saveBlob(new Blob([compressed]), `${safeFileName(title)}.topster`)
+    savedViaHandle = true
+    return { success: true, filePath: '' }
   })()
 
   if (!result.success) {
@@ -656,6 +651,17 @@ async function saveChartToFile({ mode }: { mode: SaveChartMode }): Promise<strin
   const savedPath = 'filePath' in result ? result.filePath || '' : ''
   if (savedPath && !savedViaHandle) {
     rememberChartFilePath(uuid, savedPath)
+  }
+
+  const saved = savedPath && findByUuid(uuid)
+  if (saved) {
+    try {
+      updateStoredChart({ ...saved, fileName: chartNameFromFile(savedPath) }, uuid)
+    }
+    catch (error) {
+      // The file is written; only the name in the list could not be updated.
+      console.error('Could not remember the file name:', error)
+    }
   }
 
   // Reaching here means the write succeeded - cancels and failures returned or
@@ -705,24 +711,32 @@ function assertImportableChart(json: unknown, uuid: string | undefined): asserts
 }
 
 export async function importChart(event: Event) {
-  const files = (event.target as HTMLInputElement).files
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) {
+    return
+  }
 
   try {
-    const text = await files[0].text()
-    const results = await parseUploadedText(text)
+    const text = await file.text()
+    let json: StoredCharts
+    try {
+      json = JSON.parse(await parseUploadedText(text))
+    }
+    catch (error) {
+      console.error(error)
+      throw new Error(`"${file.name}" is damaged or is not a .topster chart file.`)
+    }
 
     // Resolve the picked file's real on-disk path. Electron 32 removed File.path;
     // webUtils.getPathForFile (exposed through the preload) is the replacement.
     // Only available in the desktop build, and only for files picked from disk.
     let importedFilePath: string | undefined
     try {
-      importedFilePath = getWindowApi()?.getPathForFile?.(files[0])
+      importedFilePath = getWindowApi()?.getPathForFile?.(file)
     }
     catch (error) {
       console.warn('Could not resolve imported file path:', error)
     }
-
-    const json = JSON.parse(results) as StoredCharts
 
     const newChartUuid = Object.keys(json)[0]
     assertImportableChart(json, newChartUuid)
@@ -731,6 +745,7 @@ export async function importChart(event: Event) {
     const newChart = json[newChartUuid] as StoredPremigrationChart
 
     migrateChart(newChart)
+    newChart.fileName = chartNameFromFile(file.name)
     newChart.data = await persistChartAssets(newChart.data)
 
     let overwriteConsent = false
@@ -756,12 +771,12 @@ export async function importChart(event: Event) {
       if (importedFilePath) {
         rememberChartFilePath(newChartUuid, importedFilePath)
       }
-      alert(`"${newChart.data.title}" imported successfully!`)
+      alert(`"${newChart.data.title || newChart.fileName || 'Untitled'}" imported successfully!`)
     }
   }
   catch (e) {
     console.error(e)
-    alert(`Failed to import charts: ${e}`)
+    alert(`Nothing was imported. ${e instanceof Error ? e.message : e}`)
   }
 }
 
