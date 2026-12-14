@@ -7,6 +7,7 @@ import { BackgroundTypes, type Chart } from '../../../types'
 import TileGroups from '../Study/TileGroups.vue'
 import Row from './Row.vue'
 import TileLinks from './TileLinks.vue'
+import TileSelection from './TileSelection.vue'
 
 const store = useStore()
 useChartPan()
@@ -96,6 +97,7 @@ const visualRows = computed<VisualRow[]>(() => {
       bright thing left on a chart the user has deliberately pushed back. -->
       <TileLinks v-if="!isFocusMode" :links="store.gridLinks" />
       <TileGroups v-if="!isFocusMode" />
+      <TileSelection v-if="!isFocusMode" />
     </div>
   </div>
 </template>
